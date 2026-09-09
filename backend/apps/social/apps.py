@@ -7,6 +7,9 @@ class SocialConfig(AppConfig):
 
     def ready(self):
         """Create MongoDB indexes once when Django starts."""
+        from django.conf import settings
+        if settings.SOCIAL_STORAGE_BACKEND != 'mongo' or not getattr(settings, 'MONGO_INITIALIZE_INDEXES', False):
+            return
         try:
             from .mongo_db import ensure_indexes
             ensure_indexes()

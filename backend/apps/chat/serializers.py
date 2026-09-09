@@ -7,6 +7,7 @@ from .services import messages_for_user
 
 class MessageSerializer(serializers.ModelSerializer):
     sender = UserSerializer(read_only=True)
+    body = serializers.CharField(max_length=10000, allow_blank=True, required=False)
 
     class Meta:
         model = Message
@@ -14,6 +15,8 @@ class MessageSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'sender', 'created_at', 'read_by']
 
     def validate_conversation(self, conversation):
+        if self.instance and self.instance.conversation_id != conversation.pk:
+            raise serializers.ValidationError('Messages cannot change conversations.')
         request = self.context.get('request')
         if request and request.user.is_authenticated:
             if not conversation.participants.filter(pk=request.user.pk).exists():

@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect } from 'react';
 import AuthPanel, { AuthTab } from '../components/auth/AuthPanel';
 import {
   Shield,
@@ -16,15 +15,8 @@ import {
   Globe,
   Share2,
   Mail,
-  Users,
-  Calendar,
-  MessageCircle,
-  Award,
-  BookOpen,
 } from 'lucide-react';
-import { motion } from 'framer-motion';
 
-const glass = 'bg-[#000317]/80 backdrop-blur-xl border border-white/[0.08] rounded-2xl';
 
 const Landing = () => {
   const [authTab, setAuthTab] = useState<AuthTab>('login');

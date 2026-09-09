@@ -1,10 +1,12 @@
 """
-Social API views backed by MongoDB (posts, comments, likes).
+Social API views backed by the configured social storage adapter.
 Report stays in PostgreSQL for admin/moderation tools.
 """
 from pymongo.errors import PyMongoError
+from django.db import DatabaseError
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -14,22 +16,48 @@ from .models import Report
 from .serializers import (
     CommentSerializer, PostSerializer, ReportSerializer, PostCreateSerializer
 )
-from . import mongo_models as mm
+from . import storage as mm
+from .access import require_group_access, visible_group_ids, visible_post
 
 
 # ─────────────────────────────────────────────
-#  Posts  (MongoDB)
+#  Posts
 # ─────────────────────────────────────────────
 
-class PostViewSet(viewsets.ViewSet):
+class SocialViewSet(viewsets.ViewSet):
+    """Translate storage outages at the HTTP boundary, never into success data."""
+
+    def handle_exception(self, exc):
+        if isinstance(exc, (PyMongoError, DatabaseError)):
+            detail = (
+                'Content is temporarily unavailable. Please try again.'
+                if self.request.method in permissions.SAFE_METHODS else
+                'The service could not confirm this request. Check for your changes before retrying.'
+            )
+            return Response(
+                {'detail': detail,
+                 'code': 'storage_unavailable'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        if isinstance(exc, ValueError):
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return super().handle_exception(exc)
+
+
+class PostViewSet(SocialViewSet):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
     def list(self, request):
         """GET /api/posts/  — paginated feed (?feed=friends for connected aspirants)"""
         page = int(request.query_params.get("page", 1))
+        if page < 1 or page > 10000:
+            raise ValidationError({'page': 'Page must be between 1 and 10000.'})
         post_type = request.query_params.get("post_type")
         author_id = request.query_params.get("author")
         group_id = request.query_params.get("group")
+        if group_id is not None:
+            group_id = require_group_access(request.user, group_id)
+        allowed_groups = visible_group_ids(request.user)
         feed_mode = (request.query_params.get("feed") or "all").lower()
 
         author_ids = None
@@ -58,20 +86,19 @@ class PostViewSet(viewsets.ViewSet):
                 author_id=parsed_author_id,
                 group_id=group_id,
                 author_ids=author_ids,
+                visible_group_ids=allowed_groups,
             )
             total = mm.count_posts(
                 post_type=post_type,
                 author_id=parsed_author_id,
                 group_id=group_id,
                 author_ids=author_ids,
+                visible_group_ids=allowed_groups,
             )
-        except PyMongoError:
-            return Response(
-                {"detail": "Feed is temporarily unavailable. Check that MongoDB is running."},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
+        except (PyMongoError, DatabaseError) as exc:
+            return self.handle_exception(exc)
 
-        payload = {"count": total, "results": posts}
+        payload = {"count": total, "results": PostSerializer(posts, many=True, context={'request': request}).data}
         if feed_meta is not None:
             payload["feed"] = feed_meta
         return Response(payload)
@@ -81,6 +108,7 @@ class PostViewSet(viewsets.ViewSet):
         serializer = PostCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         d = serializer.validated_data
+        d['group_id'] = require_group_access(request.user, d.get('group_id'), publishing=True)
 
         user = request.user
         avatar = ""
@@ -99,27 +127,33 @@ class PostViewSet(viewsets.ViewSet):
             document_url=d.get("document_url", ""),
             group_id=d.get("group_id"),
         )
-        return Response(post, status=status.HTTP_201_CREATED)
+        return Response(PostSerializer(post, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     def retrieve(self, request, pk=None):
         """GET /api/posts/<id>/"""
-        post = mm.get_post(pk)
+        post = visible_post(request.user, pk)
         if not post:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
-        return Response(post)
+        return Response(PostSerializer(post, context={'request': request}).data)
 
     def update(self, request, pk=None):
         """PUT/PATCH /api/posts/<id>/"""
-        post = mm.update_post(pk, request.user.id, request.data)
+        visible_post(request.user, pk, publishing=True)
+        serializer = PostCreateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        if 'group_id' in request.data:
+            raise ValidationError({'group_id': 'A post cannot change groups.'})
+        post = mm.update_post(pk, request.user.id, serializer.validated_data)
         if not post:
             return Response({"detail": "Not found or not authorized."}, status=status.HTTP_403_FORBIDDEN)
-        return Response(post)
+        return Response(PostSerializer(post, context={'request': request}).data)
 
     def partial_update(self, request, pk=None):
         return self.update(request, pk)
 
     def destroy(self, request, pk=None):
         """DELETE /api/posts/<id>/"""
+        visible_post(request.user, pk)
         deleted = mm.delete_post(pk, request.user.id)
         if not deleted:
             return Response({"detail": "Not found or not authorized."}, status=status.HTTP_403_FORBIDDEN)
@@ -128,6 +162,7 @@ class PostViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def like(self, request, pk=None):
         """POST /api/posts/<id>/like/"""
+        visible_post(request.user, pk)
         try:
             result = mm.toggle_like(pk, request.user.id)
         except ValueError as e:
@@ -137,6 +172,7 @@ class PostViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def save(self, request, pk=None):
         """POST /api/posts/<id>/save/"""
+        visible_post(request.user, pk)
         try:
             result = mm.toggle_save(pk, request.user.id)
         except ValueError as e:
@@ -146,23 +182,31 @@ class PostViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["get"], permission_classes=[permissions.IsAuthenticatedOrReadOnly])
     def comments(self, request, pk=None):
         """GET /api/posts/<id>/comments/"""
+        visible_post(request.user, pk)
         return Response(mm.get_comments(pk))
 
 
 # ─────────────────────────────────────────────
-#  Comments  (MongoDB)
+#  Comments
 # ─────────────────────────────────────────────
 
-class CommentViewSet(viewsets.ViewSet):
+class CommentViewSet(SocialViewSet):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
     def create(self, request):
         """POST /api/comments/"""
-        post_id = request.data.get("post_id", "")
-        body = request.data.get("body", "").strip()
-        parent_id = request.data.get("parent_id")
+        serializer = CommentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        post_id = serializer.validated_data['post_id']
+        body = serializer.validated_data['body']
+        parent_id = serializer.validated_data.get('parent_id')
         if not post_id or not body:
             return Response({"detail": "post_id and body are required."}, status=status.HTTP_400_BAD_REQUEST)
+        visible_post(request.user, post_id, publishing=True)
+        if parent_id:
+            parent = mm.get_comment(parent_id)
+            if not parent or parent.get('post_id') != post_id:
+                raise ValidationError({'parent_id': 'Parent comment must belong to this post.'})
 
         try:
             comment = mm.add_comment(
@@ -178,7 +222,11 @@ class CommentViewSet(viewsets.ViewSet):
 
     def destroy(self, request, pk=None):
         """DELETE /api/comments/<id>/"""
-        post_id = request.data.get("post_id", "")
+        comment = mm.get_comment(pk)
+        if not comment:
+            raise NotFound('Comment not found.')
+        post_id = comment['post_id']
+        visible_post(request.user, post_id)
         deleted = mm.delete_comment(pk, request.user.id, post_id)
         if not deleted:
             return Response({"detail": "Not found or not authorized."}, status=status.HTTP_403_FORBIDDEN)

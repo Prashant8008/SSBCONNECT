@@ -2,32 +2,24 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Search,
-  MoreVertical,
-  Phone,
-  Video,
   Send,
   Paperclip,
   Smile,
-  Mic,
   CheckCheck,
-  Check,
   Plus,
-  Users,
   ArrowLeft,
   MessageSquare,
   Loader2,
-  WifiOff,
   Trash2,
   Shield,
   MapPin,
-  Bot,
   Flag,
   Slash
 } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { AuthService, ChatService, getChatWebSocketUrl, ProfileService } from '../services/api';
+import { AuthService, ChatService, ensureChatSession, getChatWebSocketUrl, ProfileService } from '../services/api';
 
-/* ─── Types matching DRF serializers ─────────────────────────────────────── */
+/* â”€â”€â”€ Types matching DRF serializers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 interface ApiUser {
   id: number;
   username: string;
@@ -62,7 +54,7 @@ interface ApiMessage {
   read_by: number[];
 }
 
-/* ─── Helpers ────────────────────────────────────────────────────────────── */
+/* â”€â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 function getCurrentUserIdFromToken(): number | null {
   const token = localStorage.getItem('access_token');
   if (!token) return null;
@@ -144,23 +136,26 @@ function getAvatarSeed(
 const getAvatar = (username: string) =>
   `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(username)}`;
 
-/* ─── Main Chat Page Component ───────────────────────────────────────────── */
+/* â”€â”€â”€ Main Chat Page Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 const ChatPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [myId, setMyId] = useState<number | null>(getCurrentUserIdFromToken());
   const [myUsername, setMyUsername] = useState<string | null>(null);
 
-  // ── State ──
+  // â”€â”€ State â”€â”€
   const [conversations, setConversations] = useState<ApiConversation[]>([]);
   const [activeConvoId, setActiveConvoId] = useState<number | null>(null);
   const [messages, setMessages] = useState<ApiMessage[]>([]);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [chatError, setChatError] = useState('');
   const [inputText, setInputText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingConvos, setLoadingConvos] = useState(true);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [sendingMsg, setSendingMsg] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [, setMenuOpen] = useState(false);
   const [deletingConvoId, setDeletingConvoId] = useState<number | null>(null);
 
   // Participant details sidebar states
@@ -174,8 +169,9 @@ const ChatPage: React.FC = () => {
   } | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const activeIdRef = useRef(activeConvoId);
+  activeIdRef.current = activeConvoId;
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -220,6 +216,8 @@ const ChatPage: React.FC = () => {
   // Fetch target user's ssb details for right panel
   const activeConvo = conversations.find((c) => c.id === activeConvoId) ?? null;
   useEffect(() => {
+    let cancelled = false;
+    setSidebarProfile(null);
     if (!activeConvo || activeConvo.is_group_chat) {
       setSidebarProfile(null);
       return;
@@ -232,6 +230,7 @@ const ChatPage: React.FC = () => {
 
     ProfileService.getByUsername(other.username)
       .then((res) => {
+        if (cancelled) return;
         const p = res.data;
         setSidebarProfile({
           entry_type: p.entry_type || 'NDA',
@@ -243,15 +242,9 @@ const ChatPage: React.FC = () => {
         });
       })
       .catch(() => {
-        setSidebarProfile({
-          entry_type: 'NDA',
-          bio: 'Dedicated candidate preparing for SSB.',
-          location: 'India',
-          ssb_board: 'IMA Entry',
-          attempts: 0,
-          recommended: false,
-        });
+        if (!cancelled) setSidebarProfile(null);
       });
+    return () => { cancelled = true; };
   }, [activeConvo, myId, myUsername]);
 
   const handleClearMessages = async (convoId: number) => {
@@ -266,7 +259,11 @@ const ChatPage: React.FC = () => {
     setMenuOpen(false);
     try {
       await ChatService.clearMessages(convoId);
-      setMessages((prev) => (activeConvoId === convoId ? [] : prev));
+      if (activeIdRef.current === convoId) {
+        setMessages([]);
+        setHasOlder(false);
+        setHistoryRevision(value => value + 1);
+      }
       setConversations((prev) =>
         prev.map((c) =>
           c.id === convoId ? { ...c, last_message: null, unread_count: 0 } : c
@@ -315,18 +312,23 @@ const ChatPage: React.FC = () => {
     if (activeConvoId === null) return;
     let cancelled = false;
     setLoadingMsgs(true);
+    setMessages([]);
+    setHasOlder(false);
+    setChatError('');
 
     (async () => {
       try {
         const res = await ChatService.getMessages(activeConvoId);
         if (!cancelled) {
-          setMessages(Array.isArray(res.data) ? res.data : []);
+          setMessages(prev => [...new Map([...res.data, ...prev].map(m => [m.id, m])).values()].sort((a, b) => a.id - b.id));
+          setHasOlder(res.headers['x-has-more'] === 'true');
           setConversations((prev) =>
             prev.map((c) => (c.id === activeConvoId ? { ...c, unread_count: 0 } : c))
           );
         }
       } catch (err) {
         console.error('Failed to load messages:', err);
+        if (!cancelled) setChatError('Could not load messages. Reopen the conversation to retry.');
       } finally {
         if (!cancelled) setLoadingMsgs(false);
       }
@@ -335,40 +337,80 @@ const ChatPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeConvoId]);
+  }, [activeConvoId, historyRevision]);
 
   useEffect(() => {
     if (activeConvoId === null) return;
-
-    const url = getChatWebSocketUrl(activeConvoId);
-    const ws = new WebSocket(url);
-    wsRef.current = ws;
-
-    ws.onopen = () => setWsConnected(true);
-    ws.onclose = () => setWsConnected(false);
-    ws.onerror = () => setWsConnected(false);
-
-    ws.onmessage = (event) => {
+    let cancelled = false;
+    let retry: ReturnType<typeof setTimeout>;
+    let attempt = 0;
+    let socket: WebSocket;
+    const connect = async () => {
       try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'chat.message' || data.message) {
-          ChatService.getMessages(activeConvoId).then((res) => {
-            setMessages(Array.isArray(res.data) ? res.data : []);
-          });
+        await ensureChatSession();
+      } catch {
+        if (!cancelled) {
+          setChatError('Could not reconnect to chat. Retrying shortly.');
+          retry = setTimeout(connect, Math.min(30000, 1000 * 2 ** attempt++));
         }
-      } catch {}
+        return;
+      }
+      if (cancelled) return;
+      socket = new WebSocket(getChatWebSocketUrl(activeConvoId));
+      wsRef.current = socket;
+      socket.onopen = () => {
+        if (cancelled) return;
+        attempt = 0;
+        setWsConnected(true);
+        ChatService.getMessages(activeConvoId).then(res => {
+          if (cancelled) return;
+          setMessages(prev => [...new Map([...res.data, ...prev].map(m => [m.id, m])).values()].sort((a, b) => a.id - b.id));
+          setChatError('');
+        }).catch(() => { if (!cancelled) setChatError('Could not refresh message history.'); });
+      };
+      socket.onclose = () => {
+        if (cancelled) return;
+        setWsConnected(false);
+        retry = setTimeout(connect, Math.min(30000, 1000 * 2 ** attempt++));
+      };
+      socket.onerror = () => socket.close();
+      socket.onmessage = event => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type !== 'chat.message' || !Number.isInteger(data.message_id)) return;
+          ChatService.getMessage(data.message_id).then(res => {
+            if (cancelled || res.data.conversation !== activeConvoId) return;
+            setMessages(prev => [...prev.filter(m => m.id !== res.data.id), res.data].sort((a, b) => a.id - b.id));
+          }).catch(() => { if (!cancelled) setChatError('Could not load a new message. Reopen this conversation to refresh.'); });
+        } catch { /* Ignore malformed server events. */ }
+      };
     };
-
+    connect();
     return () => {
-      ws.close();
+      cancelled = true;
+      clearTimeout(retry);
+      socket?.close();
       wsRef.current = null;
       setWsConnected(false);
     };
-  }, [activeConvoId]);
+  }, [activeConvoId, historyRevision]);
+
+  const loadOlder = async () => {
+    if (!activeConvoId || !messages.length || loadingMsgs) return;
+    const conversation = activeConvoId;
+    setLoadingMsgs(true);
+    try {
+      const res = await ChatService.getMessages(conversation, messages[0].id);
+      if (activeIdRef.current !== conversation) return;
+      setMessages(prev => [...new Map([...res.data, ...prev].map(m => [m.id, m])).values()].sort((a, b) => a.id - b.id));
+      setHasOlder(res.headers['x-has-more'] === 'true');
+    } catch { if (activeIdRef.current === conversation) setChatError('Could not load older messages. Please try again.'); }
+    finally { if (activeIdRef.current === conversation) setLoadingMsgs(false); }
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages.length ? messages[messages.length - 1].id : null]);
 
   const handleSend = async () => {
     if (!inputText.trim() || activeConvoId === null || sendingMsg) return;
@@ -380,8 +422,9 @@ const ChatPage: React.FC = () => {
     try {
       const res = await ChatService.sendMessage(activeConvoId, body);
       const newMsg: ApiMessage = res.data;
-
-      setMessages((prev) => [...prev, newMsg]);
+      if (activeIdRef.current === activeConvoId) {
+        setMessages(prev => [...prev.filter(m => m.id !== newMsg.id), newMsg].sort((a, b) => a.id - b.id));
+      }
 
       setConversations((prev) =>
         prev.map((c) =>
@@ -398,15 +441,12 @@ const ChatPage: React.FC = () => {
         )
       );
 
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({
-          message: body,
-          sender: newMsg.sender.username,
-        }));
-      }
     } catch (err) {
       console.error('Failed to send message:', err);
-      setInputText(body);
+      if (activeIdRef.current === activeConvoId) {
+        setInputText(body);
+        setChatError('Could not confirm your message. Check the conversation before retrying.');
+      }
     } finally {
       setSendingMsg(false);
     }
@@ -646,6 +686,8 @@ const ChatPage: React.FC = () => {
                   </div>
                 </>
               )}
+              {chatError && <p role="alert" className="p-3 text-red-600">{chatError}</p>}
+              {hasOlder && <button disabled={loadingMsgs} onClick={loadOlder} className="p-3 text-sm underline">Load older messages</button>}
               <div ref={messagesEndRef} />
             </div>
 

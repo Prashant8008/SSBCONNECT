@@ -9,7 +9,7 @@ POST_TYPE_CHOICES = [
 
 
 class PostForm(forms.Form):
-    """Plain form — Post data is stored in MongoDB, not PostgreSQL."""
+    """Plain form matching the feed post API."""
     title = forms.CharField(max_length=180, required=False)
     body = forms.CharField(widget=forms.Textarea)
     post_type = forms.ChoiceField(choices=POST_TYPE_CHOICES, initial='TEXT')
@@ -17,5 +17,5 @@ class PostForm(forms.Form):
 
 
 class CommentForm(forms.Form):
-    """Plain form — Comment data is stored in MongoDB, not PostgreSQL."""
+    """Plain form matching the feed comment API."""
     body = forms.CharField(widget=forms.Textarea)

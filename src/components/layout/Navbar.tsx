@@ -6,7 +6,6 @@ import {
   Shield, 
   Trophy, 
   MessageSquare, 
-  Bell, 
   Search,
   Settings as SettingsIcon
 } from 'lucide-react';

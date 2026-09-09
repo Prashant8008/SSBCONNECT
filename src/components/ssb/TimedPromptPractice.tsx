@@ -1,6 +1,8 @@
+import { toApiError } from '../../lib/apiError';
+import type { BatchEvaluation } from '../../types/evaluation';
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Timer, Play, Pause, RotateCcw, Send, Loader2, Award, Info } from 'lucide-react';
+import { Play, Pause, RotateCcw, Loader2, Info } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { cn } from '../../lib/utils';
 import { PracticeService } from '../../services/api';
@@ -21,7 +23,7 @@ interface TimedPromptPracticeProps {
   itemCount: number;
   promptLabel: string;
   answerPlaceholder: string;
-  evaluateBatch: (items: { prompt: string; response: string }[]) => Promise<{ data: any }>;
+  evaluateBatch: (items: { prompt: string; response: string }[]) => Promise<{ data: BatchEvaluation }>;
 }
 
 type Stage = 'intro' | 'session' | 'evaluation';
@@ -84,7 +86,7 @@ const TimedPromptPractice: React.FC<TimedPromptPracticeProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [evaluation, setEvaluation] = useState<any>(null);
+  const [evaluation, setEvaluation] = useState<BatchEvaluation | null>(null);
   const [bankSize, setBankSize] = useState<number | null>(null);
 
   useEffect(() => {
@@ -93,7 +95,6 @@ const TimedPromptPractice: React.FC<TimedPromptPracticeProps> = ({
       .catch(() => setBankSize(null));
   }, [type]);
 
-  const formatTime = (s: number) => `${s}s`;
 
   const goNext = useCallback(() => {
     const merged = { ...answers };
@@ -122,7 +123,8 @@ const TimedPromptPractice: React.FC<TimedPromptPracticeProps> = ({
           }
           setStage('evaluation');
         })
-        .catch((err: any) => {
+        .catch((caught: unknown) => {
+          const err = toApiError(caught);
           alert(err.response?.data?.detail || 'AI evaluation failed.');
           setStage('intro');
         })
@@ -322,7 +324,7 @@ const TimedPromptPractice: React.FC<TimedPromptPracticeProps> = ({
               <div className="relative flex items-center justify-center w-20 h-20 bg-white/5 rounded-full border-4 border-secondary-fixed shrink-0 shadow-lg">
                 <div className="text-center">
                   <span className="text-xl font-practice-word text-white text-glow block">
-                    {evaluation.overall_score || 75}
+                    {evaluation.overall_score ?? 0}
                   </span>
                   <span className="text-[8px] text-outline-variant font-bold uppercase">Rating</span>
                 </div>
@@ -361,7 +363,7 @@ const TimedPromptPractice: React.FC<TimedPromptPracticeProps> = ({
               <Card className="p-6 border border-outline-variant/30">
                 <h3 className="font-bold text-primary mb-4 text-sm uppercase tracking-wide">OLQ Attribute Levels</h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {Object.entries(evaluation.olq_highlights).map(([key, val]: any) => (
+                  {Object.entries(evaluation.olq_highlights).map(([key, val]) => (
                     <div key={key} className="space-y-1.5">
                       <div className="flex justify-between text-xs">
                         <span className="font-semibold text-on-surface-variant capitalize">{key.replace('_', ' ')}</span>
@@ -429,7 +431,7 @@ const TimedPromptPractice: React.FC<TimedPromptPracticeProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-navy-50">
-                      {evaluation.item_feedback.map((item: any, idx: number) => {
+                      {evaluation.item_feedback.map((item, idx: number) => {
                         const rating = (item.rating || 'neutral').toLowerCase();
                         let badgeClass = "bg-amber-50 text-amber-700 border-amber-100";
                         let badgeText = "Neutral";

@@ -1,18 +1,13 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Activity,
-  Navigation,
   Trophy,
   Play,
   Pause,
   Square,
   Compass,
-  Timer,
   Route,
-  Gauge,
-  ChevronDown,
-  ChevronUp,
   RotateCcw,
   AlertCircle,
 } from 'lucide-react';
@@ -135,7 +130,6 @@ const RunSession = ({
   tracker: ReturnType<typeof useRunTracker>;
   onDone: () => void;
 }) => {
-  const [statsExpanded, setStatsExpanded] = useState(true);
   const finished = tracker.status === 'finished';
 
   return (
@@ -284,25 +278,5 @@ const RunSession = ({
   );
 };
 
-const StatPill = ({
-  icon,
-  label,
-  value,
-  sub,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  sub?: string;
-}) => (
-  <div className="text-center p-2">
-    <div className="flex items-center justify-center gap-1 text-outline mb-1">{icon}</div>
-    <p className="text-[10px] font-bold text-outline uppercase">{label}</p>
-    <p className="text-sm font-bold text-primary leading-tight">
-      {value}
-      {sub && <span className="text-[10px] text-outline font-medium">{sub}</span>}
-    </p>
-  </div>
-);
 
 export default FitnessTracker;

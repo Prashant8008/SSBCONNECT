@@ -121,7 +121,7 @@ class GroupMemberViewSet(viewsets.ModelViewSet):
         group = serializer.validated_data['group']
         if group.is_private:
             raise PermissionDenied('Private groups require an invitation or owner approval.')
-        serializer.save(user=self.request.user)
+        serializer.save(user=self.request.user, role='MEMBER')
 
     def perform_update(self, serializer):
         membership = self.get_object()
@@ -130,6 +130,10 @@ class GroupMemberViewSet(viewsets.ModelViewSet):
         serializer.save()
 
     def perform_destroy(self, instance):
+        if instance.role == 'OWNER':
+            raise PermissionDenied('The owner cannot leave the group. Delete the group instead.')
+        if instance.role == 'MODERATOR' and instance.user_id != self.request.user.id and instance.group.created_by_id != self.request.user.id:
+            raise PermissionDenied('Only the owner can remove another moderator.')
         if instance.user_id != self.request.user.id and not _is_group_admin(self.request.user, instance.group):
             raise PermissionDenied('You can only remove your own membership unless you are a group admin.')
         instance.delete()

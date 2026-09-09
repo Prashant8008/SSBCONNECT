@@ -65,16 +65,13 @@ else:
             'postgres URL from Render env vars and use the linked database connection string.'
         )
 
-ALLOWED_HOSTS = [
-    "localhost",
-    "127.0.0.1",
-    "ssb-connect.onrender.com",
-    ".onrender.com",
-    ".up.railway.app",
-]
+ALLOWED_HOSTS = list(config('ALLOWED_HOSTS', default='localhost,127.0.0.1,ssb-connect.onrender.com,ssb-connect-api.onrender.com', cast=Csv()))
 _render_hostname = config('RENDER_EXTERNAL_HOSTNAME', default='')
 if _render_hostname:
     ALLOWED_HOSTS.append(_render_hostname)
+_railway_hostname = config('RAILWAY_PUBLIC_DOMAIN', default='')
+if _railway_hostname:
+    ALLOWED_HOSTS.append(_railway_hostname)
 
 # CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = [

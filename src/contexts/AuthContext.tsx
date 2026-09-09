@@ -1,16 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-
-function hasValidToken(): boolean {
-  const token = localStorage.getItem('access_token');
-  if (!token) return false;
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    if (payload.exp && payload.exp * 1000 < Date.now()) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { hasValidToken, refreshSession } from '../services/session';
+import { API_BASE_URL } from '../services/api';
 
 interface AuthContextValue {
   isAuthenticated: boolean;
@@ -22,6 +12,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(hasValidToken);
+  const [restoring, setRestoring] = useState(() => !hasValidToken() && !!localStorage.getItem('refresh_token'));
+  const [restoreError, setRestoreError] = useState(false);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
 
   const login = useCallback((access: string, refresh: string) => {
     localStorage.setItem('access_token', access);
@@ -50,12 +43,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!hasValidToken()) {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      setIsAuthenticated(false);
+    let active = true;
+    if (hasValidToken() || !localStorage.getItem('refresh_token')) {
+      setRestoring(false);
+      return;
     }
-  }, []);
+    setRestoring(true);
+    setRestoreError(false);
+    refreshSession(API_BASE_URL)
+      .then(() => { if (active) setIsAuthenticated(hasValidToken()); })
+      .catch(() => { if (active) setRestoreError(!!localStorage.getItem('refresh_token')); })
+      .finally(() => { if (active) setRestoring(false); });
+    return () => { active = false; };
+  }, [restoreAttempt]);
+
+  if (restoring) return <div role="status" className="p-8 text-center">Restoring your session...</div>;
+  if (restoreError) return (
+    <div role="alert" className="p-8 text-center space-y-4">
+      <p>We could not restore your session. Check your connection and try again.</p>
+      <button onClick={() => setRestoreAttempt(value => value + 1)} className="px-4 py-2 border rounded">Retry</button>
+      <button onClick={() => { logoutLocal(); setRestoreError(false); }} className="px-4 py-2 border rounded">Sign out</button>
+    </div>
+  );
 
   return (
     <AuthContext.Provider value={{ isAuthenticated, login, logoutLocal }}>

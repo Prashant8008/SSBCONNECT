@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Users, UserPlus, Clock, Loader2, Check, X, Search } from 'lucide-react';
+import { Users, UserPlus, Clock, Loader2, Check, Search } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { cn } from '../lib/utils';
 import { NetworkService, AuthService } from '../services/api';

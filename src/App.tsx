@@ -1,25 +1,26 @@
-import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import AppErrorBoundary from './components/AppErrorBoundary';
 import { useAuth } from './contexts/AuthContext';
 import MainLayout from './components/layout/MainLayout';
-import Feed from './pages/Feed';
-import SSBHub from './pages/SSBHub';
-import FitnessTracker from './pages/mobile/FitnessTracker';
-import LocalityMap from './pages/LocalityMap';
-import Profile from './pages/Profile';
-import Settings from './pages/Settings';
-import ChatPage from './pages/ChatPage';
-import AIMentor from './pages/mobile/AIMentor';
-import Login from './pages/auth/Login';
-import Register from './pages/auth/Register';
-import Landing from './pages/Landing';
-import Groups from './pages/Groups';
-import Events from './pages/Events';
-import PPDTPractice from './pages/ssb/PPDTPractice';
-import TATPractice from './pages/ssb/TATPractice';
-import WATPractice from './pages/ssb/WATPractice';
-import SRTPractice from './pages/ssb/SRTPractice';
-import Connections from './pages/Connections';
+const Feed = lazy(() => import('./pages/Feed'));
+const SSBHub = lazy(() => import('./pages/SSBHub'));
+const FitnessTracker = lazy(() => import('./pages/mobile/FitnessTracker'));
+const LocalityMap = lazy(() => import('./pages/LocalityMap'));
+const Profile = lazy(() => import('./pages/Profile'));
+const Settings = lazy(() => import('./pages/Settings'));
+const ChatPage = lazy(() => import('./pages/ChatPage'));
+const AIMentor = lazy(() => import('./pages/mobile/AIMentor'));
+const Login = lazy(() => import('./pages/auth/Login'));
+const Register = lazy(() => import('./pages/auth/Register'));
+const Landing = lazy(() => import('./pages/Landing'));
+const Groups = lazy(() => import('./pages/Groups'));
+const Events = lazy(() => import('./pages/Events'));
+const PPDTPractice = lazy(() => import('./pages/ssb/PPDTPractice'));
+const TATPractice = lazy(() => import('./pages/ssb/TATPractice'));
+const WATPractice = lazy(() => import('./pages/ssb/WATPractice'));
+const SRTPractice = lazy(() => import('./pages/ssb/SRTPractice'));
+const Connections = lazy(() => import('./pages/Connections'));
 
 function AppRoutes() {
   const { isAuthenticated } = useAuth();
@@ -61,6 +62,7 @@ function AppRoutes() {
                 <Route path="/ai-mentor" element={<AIMentor />} />
                 <Route path="/groups" element={<Groups />} />
                 <Route path="/events" element={<Events />} />
+                <Route path="*" element={<main className="p-8">Page not found. <a href="/feed" className="underline">Return to your feed</a></main>} />
               </Routes>
             </MainLayout>
           ) : (
@@ -75,7 +77,11 @@ function AppRoutes() {
 function App() {
   return (
     <Router>
-      <AppRoutes />
+      <AppErrorBoundary>
+        <Suspense fallback={<div role="status" className="p-8 text-center">Loading page...</div>}>
+          <AppRoutes />
+        </Suspense>
+      </AppErrorBoundary>
     </Router>
   );
 }

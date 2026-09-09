@@ -1,3 +1,4 @@
+import { toApiError } from '../../lib/apiError';
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Send, Bot, Shield, Brain, Timer, MessageSquare, ChevronLeft, Loader2 } from 'lucide-react';
@@ -11,7 +12,7 @@ const AIMentor = () => {
   const [selectedModule, setSelectedModule] = useState<string | null>(
     moduleParam && ['interview', 'ppdt', 'tat', 'wat', 'general'].includes(moduleParam) ? moduleParam : null
   );
-  const [messages, setMessages] = useState<any[]>([]);
+  const [messages, setMessages] = useState<{ sender: string; text: string }[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -56,7 +57,8 @@ const AIMentor = () => {
       const response = await AIMentorService.sendMessage(selectedModule, inputText, messages);
       const botMessage = { sender: 'bot', text: response.data.reply };
       setMessages(prev => [...prev, botMessage]);
-    } catch (error: any) {
+    } catch (caught: unknown) {
+      const error = toApiError(caught);
       console.error("Failed to chat with AI Mentor:", error);
       const errorMessage = {
         sender: 'bot',

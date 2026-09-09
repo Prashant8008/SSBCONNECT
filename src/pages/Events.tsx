@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { toApiError } from '../lib/apiError';
+import { useState, useEffect, useCallback } from 'react';
 import { Card } from '../components/ui/Card';
 import { Calendar, MapPin, Clock, Users, Filter, Plus, Shield, Loader2, X } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -350,7 +351,8 @@ const CreateEventModal = ({
         online_url: onlineUrl.trim(),
       });
       onCreated();
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       const data = e.response?.data;
       setError(data?.detail || data?.title?.[0] || 'Failed to create event');
     } finally {

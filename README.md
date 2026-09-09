@@ -35,9 +35,9 @@ SSB Connect is a full-stack social and preparation platform for defence aspirant
 - Simple JWT
 - Django Channels
 - SQLite for local development
-- PostgreSQL-ready production settings
+- Supabase PostgreSQL production settings
 - Redis-ready channel layer
-- MongoDB/PyMongo support for selected social data flows
+- Transactional SQL storage for posts, comments, likes, and bookmarks
 - Groq SDK support for AI features
 
 ## Project Structure
@@ -78,10 +78,10 @@ ssb_buddy/
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 24.x
 - npm
 - Python 3.10+
-- Redis and MongoDB are optional for local experimentation, depending on which real-time or social-data features you use.
+- Redis is optional for local experimentation; production chat uses it for real-time delivery.
 
 ### 1. Clone The Repository
 
@@ -144,6 +144,8 @@ npm run dev
 npm run build
 npm run preview
 npm run lint
+npm run typecheck
+npm test
 ```
 
 ## Backend Commands
@@ -206,14 +208,14 @@ For production, configure a strong secret key, PostgreSQL, Redis, allowed hosts,
 1. Push this repo to GitHub.
 2. In [Render](https://render.com) → **New** → **Blueprint** → connect `Prashant8008/ssb_buddy`.
 3. Render reads `render.yaml` and creates:
-   - **PostgreSQL** (`ssb-connect-db`)
+   - A backend connected to your Supabase PostgreSQL database
    - **Redis** (`ssb-connect-redis`) — for chat/notifications WebSockets
    - **Web service** (`ssb-connect-api`) — Docker build from `backend/`
 4. After the first deploy, open the **ssb-connect-api** service → **Environment** and set:
 
    | Variable | Value |
    |----------|--------|
-   | `MONGO_URI` | Your MongoDB Atlas connection string |
+   | `SUPABASE_DATABASE_URL` | Supabase Session pooler URI after migration |
    | `CORS_ALLOWED_ORIGINS` | `https://YOUR-SITE.netlify.app` (or Vercel URL) |
    | `CSRF_TRUSTED_ORIGINS` | Same as CORS |
    | `GROQ_API_KEY` | Optional — AI mentor |
@@ -234,7 +236,7 @@ Health check: `GET /api/health/` → `{"status":"ok"}`
 Required env var (add in Render → Environment):
 
 ```env
-DJANGO_SETTINGS_MODULE=config.settings.production
+DJANGO_SETTINGS_MODULE=config.settings.supabase
 ```
 
 Do **not** use `gunicorn config.wsgi:application` — this project uses **Daphne + ASGI** for chat WebSockets.
@@ -267,7 +269,8 @@ Do **not** use `gunicorn config.wsgi:application` — this project uses **Daphne
 
 ### Notes
 
-- **MongoDB Atlas** is required for the social feed (posts, comments, likes).
+- Posts, comments, likes, and bookmarks use Supabase PostgreSQL.
+- Follow `SUPABASE_MIGRATION.md` before switching an existing deployment.
 - **Cloudinary** is recommended on Render (no persistent disk for local `media/`).
 - Render free tier may **sleep** after inactivity — first request can be slow.
 - WebSockets (`/ws/chat/`, `/ws/notifications/`) connect to the Render API host via `VITE_API_BASE_URL`.
@@ -286,12 +289,12 @@ This repo is a monorepo — create **two Railway services** from the same GitHub
 
 Add plugins and variables:
 
-- **PostgreSQL** — link to backend; `DATABASE_URL` is injected automatically
+- **Supabase PostgreSQL** — set `SUPABASE_DATABASE_URL` to the Session pooler URI
 - **Redis** — link to backend; set `REDIS_URL` and `CHANNEL_LAYER_BACKEND=channels_redis.core.RedisChannelLayer`
-- **MongoDB Atlas** (external) — set `MONGO_URI` and `MONGO_DB_NAME`
 - **Variables:**
   ```env
-  DJANGO_SETTINGS_MODULE=config.settings.production
+  DJANGO_SETTINGS_MODULE=config.settings.supabase
+  SUPABASE_DATABASE_URL=<session-pooler-uri>
   SECRET_KEY=<long-random-secret>
   GROQ_API_KEY=<your-groq-key>
   CORS_ALLOWED_ORIGINS=https://${{Frontend.RAILWAY_PUBLIC_DOMAIN}}
@@ -314,7 +317,7 @@ Add plugins and variables:
 
 ### 3. Deploy order
 
-1. Deploy **backend** first (PostgreSQL + Redis + MongoDB Atlas configured)
+1. Migrate and verify **Supabase PostgreSQL**, then deploy the backend with Redis configured
 2. Deploy **frontend** with `VITE_API_BASE_URL` pointing at the backend
 3. Redeploy backend if CORS/CSRF origins need the frontend URL
 

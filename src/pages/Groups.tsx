@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { toApiError } from '../lib/apiError';
+import { useState, useEffect, useCallback } from 'react';
 import { Card } from '../components/ui/Card';
 import { Users, Search, Plus, Globe, Lock, Loader2, X, UserCheck, Clock, Check } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -97,7 +98,8 @@ const Groups = () => {
         setActionMsg(`You joined "${group.name}".`);
       }
       await loadGroups();
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       setActionMsg(e.response?.data?.detail || 'Could not join this group.');
     } finally {
       setJoiningId(null);
@@ -357,7 +359,8 @@ const CreateGroupModal = ({
         member_ids: Array.from(selectedIds),
       });
       onCreated();
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       const data = e.response?.data;
       setError(data?.detail || data?.member_ids?.[0] || data?.name?.[0] || 'Failed to create group');
     } finally {
@@ -491,7 +494,8 @@ const ManageJoinRequestsModal = ({
     try {
       const res = await GroupService.getJoinRequests(group.id);
       setRequests(Array.isArray(res.data) ? res.data : []);
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       setError(e.response?.data?.detail || 'Failed to load join requests.');
     } finally {
       setLoading(false);
@@ -509,7 +513,8 @@ const ManageJoinRequestsModal = ({
       await GroupService.respondJoinRequest(group.id, requestId, status);
       setRequests((prev) => prev.filter((r) => r.id !== requestId));
       onUpdated();
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       setError(e.response?.data?.detail || 'Action failed.');
     } finally {
       setActingId(null);

@@ -1,16 +1,15 @@
-"""Seed synthetic SSB aspirant profiles, MongoDB posts, and friend connections."""
+"""Seed synthetic SSB aspirant profiles, SQL posts, and friend connections."""
 import random
 from datetime import date, timedelta, datetime, timezone
 
-from bson import ObjectId
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from apps.accounts.models import Profile
 from apps.network.models import FriendRequest
-from apps.social import mongo_models as mm
-from apps.social.mongo_db import get_posts_col
+from apps.social import storage as mm
+from apps.social.models import FeedComment, FeedLike, FeedPost
 
 User = get_user_model()
 
@@ -373,7 +372,7 @@ COMMENT_SNIPPETS = [
 
 
 class Command(BaseCommand):
-    help = 'Create synthetic SSB aspirant profiles, MongoDB posts, and friend links'
+    help = 'Create synthetic SSB aspirant profiles, SQL posts, and friend links'
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -420,15 +419,9 @@ class Command(BaseCommand):
         base_time = datetime.now(timezone.utc)
 
         for i, item in enumerate(posts):
-            existing = get_posts_col().find_one({
-                '$or': [{'author_id': user.id}, {'author_id': str(user.id)}],
-                'body': item['body'],
-            })
+            existing = FeedPost.objects.filter(author_id=user.id, body=item['body']).first()
             if existing:
-                doc = dict(existing)
-                if '_id' in doc:
-                    doc['id'] = str(doc.pop('_id'))
-                created_posts.append(doc)
+                created_posts.append(mm.get_post(existing.pk))
                 continue
 
             post = mm.create_post(
@@ -440,11 +433,8 @@ class Command(BaseCommand):
                 post_type=item.get('post_type', 'TEXT'),
             )
             post_time = base_time - timedelta(days=len(posts) - i + random.randint(1, 14), hours=random.randint(1, 10))
-            get_posts_col().update_one(
-                {'_id': ObjectId(post['id'])},
-                {'$set': {'created_at': post_time, 'updated_at': post_time}},
-            )
-            created_posts.append(post)
+            FeedPost.objects.filter(pk=post['id']).update(created_at=post_time, updated_at=post_time)
+            created_posts.append(mm.get_post(post['id']))
             self.stdout.write(f'  + post: {item.get("title") or item["body"][:50]}...')
 
         return created_posts
@@ -459,8 +449,7 @@ class Command(BaseCommand):
             for liker in likers:
                 if liker.id == post.get('author_id'):
                     continue
-                col_post = get_posts_col().find_one({'_id': ObjectId(post['id'])}, {'likes': 1})
-                if col_post and liker.id in col_post.get('likes', []):
+                if FeedLike.objects.filter(post_id=post['id'], user_id=liker.id).exists():
                     continue
                 try:
                     mm.toggle_like(post['id'], liker.id)
@@ -471,10 +460,13 @@ class Command(BaseCommand):
             commenters = random.sample(users, min(2, len(users)))
             for commenter in commenters:
                 body = random.choice(COMMENT_SNIPPETS)
-                try:
-                    mm.add_comment(post['id'], commenter.id, commenter.username, body)
-                except ValueError:
-                    pass
+                if not FeedComment.objects.filter(
+                    post_id=post['id'], author_id=commenter.id, body=body,
+                ).exists():
+                    try:
+                        mm.add_comment(post['id'], commenter.id, commenter.username, body)
+                    except ValueError:
+                        pass
 
         self.stdout.write(self.style.SUCCESS('Added likes and comments on seeded posts'))
 
@@ -527,11 +519,8 @@ class Command(BaseCommand):
         if not options['skip_friends']:
             self._connect_friends(users)
 
-        total_posts = sum(
-            get_posts_col().count_documents({'$or': [{'author_id': u.id}, {'author_id': str(u.id)}]})
-            for u in users
-        )
+        total_posts = FeedPost.objects.filter(author_id__in=[u.id for u in users]).count()
         self.stdout.write(self.style.SUCCESS(
-            f'\nDone — {len(users)} profiles, {total_posts} total posts in MongoDB for seeded users.'
+            f'\nDone — {len(users)} profiles, {total_posts} total SQL posts for seeded users.'
         ))
         self.stdout.write(f'Demo login password (new users): {password}')

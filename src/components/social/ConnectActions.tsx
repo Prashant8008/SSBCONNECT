@@ -1,3 +1,4 @@
+import { toApiError } from '../../lib/apiError';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserPlus, UserCheck, MessageCircle, Loader2, Clock, Users } from 'lucide-react';
@@ -52,7 +53,8 @@ const ConnectActions: React.FC<ConnectActionsProps> = ({
     try {
       await NetworkService.toggleFollow(userId);
       await refreshConnection();
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       setError(e.response?.data?.detail || 'Failed to update follow status.');
     } finally {
       setLoading(null);
@@ -65,7 +67,8 @@ const ConnectActions: React.FC<ConnectActionsProps> = ({
     try {
       await NetworkService.sendFriendRequest(userId);
       await refreshConnection();
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       const data = e.response?.data;
       const msg = typeof data === 'object'
         ? (data.detail || Object.values(data).flat().join(' '))
@@ -83,7 +86,8 @@ const ConnectActions: React.FC<ConnectActionsProps> = ({
     try {
       await NetworkService.respondToFriendRequest(connection.friend_request.id, 'ACCEPTED');
       await refreshConnection();
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       setError(e.response?.data?.detail || 'Failed to accept request.');
     } finally {
       setLoading(null);

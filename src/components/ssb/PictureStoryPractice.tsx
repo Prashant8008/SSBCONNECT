@@ -1,3 +1,5 @@
+import { toApiError } from '../../lib/apiError';
+import type { StoryEvaluation } from '../../types/evaluation';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -25,7 +27,7 @@ interface PictureStoryPracticeProps {
     context?: string;
     storyImage?: File | null;
     promptId: number | null;
-  }) => Promise<any>;
+  }) => Promise<{ data: StoryEvaluation }>;
 }
 
 const OLQProgress = ({ label, value }: { label: string; value: number }) => (
@@ -174,7 +176,7 @@ const RadarChart = ({ scores }: { scores: { [key: string]: number } }) => {
         const x = cx + (r + offset) * Math.cos(axis.angle);
         const y = cy + (r + offset) * Math.sin(axis.angle);
         
-        let textAnchor = "middle";
+        let textAnchor: 'middle' | 'start' | 'end' = "middle";
         if (axis.angle === 0) textAnchor = "start";
         if (axis.angle === Math.PI) textAnchor = "end";
 
@@ -215,7 +217,7 @@ const PictureStoryPractice: React.FC<PictureStoryPracticeProps> = ({
   const [storyTime, setStoryTime] = useState(WRITING_SECONDS);
   const [isPaused, setIsPaused] = useState(false);
   const [loadingImage, setLoadingImage] = useState(false);
-  const [imageError, setImageError] = useState<string | null>(null);
+  const [, setImageError] = useState<string | null>(null);
   const [imageBankSize, setImageBankSize] = useState<number | null>(null);
   const [prompt, setPrompt] = useState<PracticePrompt | null>(null);
 
@@ -229,7 +231,7 @@ const PictureStoryPractice: React.FC<PictureStoryPracticeProps> = ({
   const [storyImage, setStoryImage] = useState<File | null>(null);
   const [storyImagePreview, setStoryImagePreview] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [evaluation, setEvaluation] = useState<any>(null);
+  const [evaluation, setEvaluation] = useState<StoryEvaluation | null>(null);
   const storyFileRef = useRef<HTMLInputElement>(null);
 
   const imageSrc = prompt?.image_url || FALLBACK_IMAGE;
@@ -320,7 +322,8 @@ const PictureStoryPractice: React.FC<PictureStoryPracticeProps> = ({
     try {
       const res = await PracticeService.getRandomPrompt(type);
       setPrompt(res.data);
-    } catch (err: any) {
+    } catch (caught: unknown) {
+      const err = toApiError(caught);
       const detail = err.response?.data?.detail;
       setImageError(
         typeof detail === 'string'
@@ -406,7 +409,8 @@ const PictureStoryPractice: React.FC<PictureStoryPracticeProps> = ({
         console.warn('Could not save practice session to server:', saveErr);
       }
       setStage('evaluation');
-    } catch (error: any) {
+    } catch (caught: unknown) {
+      const error = toApiError(caught);
       console.error('Failed to evaluate story:', error);
       alert(
         error.response?.data?.detail ||

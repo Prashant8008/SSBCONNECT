@@ -2,8 +2,8 @@
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 
-from apps.social import mongo_models as mm
-from apps.social.mongo_db import get_posts_col
+from apps.social import storage as mm
+from apps.social.models import FeedPost
 
 User = get_user_model()
 
@@ -31,7 +31,7 @@ SAMPLE_POSTS = {
 
 
 class Command(BaseCommand):
-    help = 'Create sample MongoDB posts for connected friends (Karan/dantu, Prashant/Luci)'
+    help = 'Create sample SQL feed posts for connected friends (Karan/dantu, Prashant/Luci)'
 
     def handle(self, *args, **options):
         created = 0
@@ -42,18 +42,13 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(f'Skip unknown user @{username}'))
                 continue
 
-            existing = get_posts_col().count_documents({
-                '$or': [{'author_id': user.id}, {'author_id': str(user.id)}],
-            })
+            existing = FeedPost.objects.filter(author_id=user.id).count()
             if existing >= len(posts):
                 self.stdout.write(f'@{username} already has {existing} post(s)')
                 continue
 
             for item in posts:
-                already = get_posts_col().find_one({
-                    '$or': [{'author_id': user.id}, {'author_id': str(user.id)}],
-                    'body': item['body'],
-                })
+                already = FeedPost.objects.filter(author_id=user.id, body=item['body']).exists()
                 if already:
                     continue
                 mm.create_post(

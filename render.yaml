@@ -2,12 +2,6 @@
 # Dashboard: New → Blueprint → connect this repo
 # Frontend: deploy separately on Netlify or Vercel (see README)
 
-databases:
-  - name: ssb-connect-db
-    plan: free
-    databaseName: ssb_connect
-    user: ssb_connect
-
 services:
   - type: redis
     name: ssb-connect-redis
@@ -21,19 +15,17 @@ services:
     rootDir: backend
     plan: free
     healthCheckPath: /api/health/
-    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput
-    startCommand: daphne -b 0.0.0.0 -p $PORT config.asgi:application
+    buildCommand: pip install -r requirements.txt && DJANGO_SETTINGS_MODULE=config.settings.build python manage.py collectstatic --noinput
+    startCommand: sh docker-entrypoint.sh
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
       - key: DJANGO_SETTINGS_MODULE
-        value: config.settings.production
+        value: config.settings.supabase
       - key: SECRET_KEY
         generateValue: true
-      - key: DATABASE_URL
-        fromDatabase:
-          name: ssb-connect-db
-          property: connectionString
+      - key: SUPABASE_DATABASE_URL
+        sync: false
       - key: REDIS_URL
         fromService:
           type: redis
@@ -48,7 +40,7 @@ services:
         sync: false
       - key: CSRF_TRUSTED_ORIGINS
         sync: false
-      # MongoDB Atlas (required for feed):
+      # Legacy Mongo source; retain only through the migration rollback window:
       - key: MONGO_URI
         sync: false
       - key: MONGO_DB_NAME

@@ -1,13 +1,15 @@
+import { toApiError } from '../lib/apiError';
 import React, { useState, useEffect } from 'react';
+import { isAxiosError } from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Heart, MessageCircle, Share2, Bookmark, MoreHorizontal,
   FileText, Send, Loader2, BookMarked,
-  ChevronDown, Users, Globe, Paperclip, ExternalLink,
-  Shield, Brain, Map, Calendar, Zap, UserPlus,
+  ChevronDown, Users, Paperclip, ExternalLink,
+  Shield, Brain, Calendar, UserPlus,
   Image as ImageIcon, Video as VideoIcon, AlignLeft,
-  Rss, Cpu, MessageSquare, Activity, Group,
+  Rss, MessageSquare, Activity,
   Clock, Radio
 } from 'lucide-react';
 import { FeedService, AuthService, NetworkService, ProfileService } from '../services/api';
@@ -28,8 +30,8 @@ interface Post {
   document_url?: string;
   likes_count: number;
   comments_count: number;
-  likes: number[];
-  saved_by: number[];
+  is_liked: boolean;
+  is_saved: boolean;
   created_at: string;
 }
 
@@ -94,19 +96,20 @@ const CommentSection = ({ postId }: { postId: string }) => {
       const res = await FeedService.addComment(postId, text.trim());
       setComments(prev => [...prev, res.data]);
       setText('');
-    } catch {
-      setError('Could not post comment. Please try again.');
+    } catch (error: unknown) {
+      const detail = isAxiosError<{ detail?: string }>(error) ? error.response?.data?.detail : undefined;
+      setError(detail || 'Could not confirm your comment. Your draft is still here. Check for your comment before retrying.');
     } finally { setSubmitting(false); }
   };
 
   return (
     <div className="px-5 pb-5 pt-3 space-y-3 border-t border-slate-100">
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
       {loading ? (
         <div className="flex justify-center py-2"><Loader2 className="animate-spin text-slate-400" size={18} /></div>
       ) : (
         <div className="space-y-3 max-h-52 overflow-y-auto pr-1">
-          {comments.length === 0 && (
+          {comments.length === 0 && !error && (
             <p className="text-xs text-slate-400 text-center py-2">No comments yet. Be the first!</p>
           )}
           {comments.map(c => (
@@ -142,15 +145,15 @@ const CommentSection = ({ postId }: { postId: string }) => {
 
 // ── Post Card ─────────────────────────────────────────────────────────────────
 const PostCard = ({
-  post, myId, onLike, onSave
+  post, onLike, onSave
 }: {
-  post: Post; myId: number;
+  post: Post;
   onLike: (id: string) => void;
   onSave: (id: string) => void;
 }) => {
   const [showComments, setShowComments] = useState(false);
-  const isLiked = post.likes?.includes(myId);
-  const isSaved = post.saved_by?.includes(myId);
+  const isLiked = post.is_liked;
+  const isSaved = post.is_saved;
   const typeConfig = POST_TYPE_CONFIG[post.post_type] || POST_TYPE_CONFIG.TEXT;
 
   const timeAgo = (() => {
@@ -299,6 +302,7 @@ const CreatePost = ({ onCreated, myUsername }: { onCreated: (post: Post) => void
   const [error, setError] = useState('');
 
   const handlePost = async () => {
+    if (submitting) return;
     if (!body.trim() && !imageUrl.trim() && !videoUrl.trim() && !documentUrl.trim()) {
       setError('Please write something or attach a file link.');
       return;
@@ -319,8 +323,9 @@ const CreatePost = ({ onCreated, myUsername }: { onCreated: (post: Post) => void
       setDocumentUrl('');
       setShowAttach(false);
       setExpanded(false);
-    } catch (e: any) {
-      setError(e.response?.data?.detail || 'Failed to post. Please try again.');
+    } catch (error: unknown) {
+      const detail = isAxiosError<{ detail?: string }>(error) ? error.response?.data?.detail : undefined;
+      setError(detail || 'Could not confirm your post. Your draft is still here. Check for your post before retrying.');
     } finally { setSubmitting(false); }
   };
 
@@ -356,7 +361,7 @@ const CreatePost = ({ onCreated, myUsername }: { onCreated: (post: Post) => void
                 className="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm resize-none focus:ring-1 focus:ring-primary outline-none min-h-[80px] text-slate-700"
                 autoFocus
               />
-              {error && <p className="text-xs text-red-500">{error}</p>}
+              {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
 
               {showAttach && (
                 <div className="space-y-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
@@ -519,7 +524,8 @@ const Feed = () => {
       if (replace) setPosts(newPosts);
       else setPosts((prev) => [...prev, ...newPosts]);
       setHasMore(pageNum * pageSize < count);
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       const msg = e.response?.data?.detail || 'Could not load the feed.';
       setLoadError(msg);
       if (replace) setPosts([]);
@@ -542,7 +548,7 @@ const Feed = () => {
       const res = await FeedService.likePost(id);
       setActionError(null);
       setPosts(prevPosts => prevPosts.map(p => p.id === id
-        ? { ...p, likes_count: res.data.likes_count, likes: res.data.liked ? [...(p.likes || []), myId] : (p.likes || []).filter(uid => uid !== myId) }
+        ? { ...p, likes_count: res.data.likes_count, is_liked: res.data.liked }
         : p
       ));
     } catch {
@@ -555,7 +561,7 @@ const Feed = () => {
       const res = await FeedService.savePost(id);
       setActionError(null);
       setPosts(prev => prev.map(p => p.id === id
-        ? { ...p, saved_by: res.data.saved ? [...(p.saved_by || []), myId] : (p.saved_by || []).filter(uid => uid !== myId) }
+        ? { ...p, is_saved: res.data.saved }
         : p
       ));
     } catch {
@@ -586,7 +592,7 @@ const Feed = () => {
     { icon: <Rss size={17} />, label: 'Feed', path: '/feed' },
     { icon: <Shield size={17} />, label: 'SSB Hub', path: '/ssb' },
     { icon: <MessageSquare size={17} />, label: 'Messaging', path: '/chat' },
-    { icon: <Map size={17} />, label: 'Map', path: '/map' },
+    { icon: <span className="text-base leading-none">🔍</span>, label: 'Search', path: '/connections' },
     { icon: <Activity size={17} />, label: 'Fitness', path: '/fitness' },
     { icon: <Users size={17} />, label: 'Groups', path: '/groups' },
     { icon: <Calendar size={17} />, label: 'Events', path: '/events' },
@@ -725,7 +731,7 @@ const Feed = () => {
                       From Your Network
                     </p>
                     {networkPosts.map(post => (
-                      <PostCard key={post.id} post={post} myId={myId} onLike={handleLike} onSave={handleSave} />
+                      <PostCard key={post.id} post={post} onLike={handleLike} onSave={handleSave} />
                     ))}
                   </>
                 )}
@@ -736,13 +742,13 @@ const Feed = () => {
                       Your Posts
                     </p>
                     {ownPosts.map(post => (
-                      <PostCard key={post.id} post={post} myId={myId} onLike={handleLike} onSave={handleSave} />
+                      <PostCard key={post.id} post={post} onLike={handleLike} onSave={handleSave} />
                     ))}
                   </>
                 )}
 
                 {feedTab === 'all' && posts.map(post => (
-                  <PostCard key={post.id} post={post} myId={myId} onLike={handleLike} onSave={handleSave} />
+                  <PostCard key={post.id} post={post} onLike={handleLike} onSave={handleSave} />
                 ))}
 
                 {hasMore && (

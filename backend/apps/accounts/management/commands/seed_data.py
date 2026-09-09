@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from django.core.management.base import BaseCommand
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from apps.social.storage import create_post
 
 User = get_user_model()
 
@@ -584,20 +585,10 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS(f"  Created {count} events"))
 
-    # ── Posts (PostgreSQL fallback — skips MongoDB if unavailable) ───────────
+    # ── SQL feed posts ───────────────────────────────────────────────────────
 
     def _seed_posts(self, users):
         self.stdout.write("📝 Creating feed posts...")
-
-        # Skipping MongoDB for now, will connect later.
-        mongo_available = False
-
-        if not mongo_available:
-            self.stdout.write(self.style.WARNING(
-                "  ⚠ MongoDB seeding is temporarily skipped.\n"
-                "    Will connect and seed posts later."
-            ))
-            return
 
         all_posts = POST_EXPERIENCE + POST_NOTE + POST_TEXT + POST_CURRENT_AFFAIRS
         count = 0
@@ -618,6 +609,6 @@ class Command(BaseCommand):
                     count += 1
                 except Exception as e:
                     self.stdout.write(self.style.WARNING(f"  ⚠ Skipped post: {e}"))
-                    break  # MongoDB unreachable — stop trying
+                    break
 
         self.stdout.write(self.style.SUCCESS(f"  Created {count} feed posts"))

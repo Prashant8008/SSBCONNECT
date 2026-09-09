@@ -4,6 +4,7 @@ Provides a shared MongoClient and database handle for the social feed app.
 """
 from pymongo import MongoClient, DESCENDING
 from pymongo.collection import Collection
+from pymongo.write_concern import WriteConcern
 from django.conf import settings
 
 _client: MongoClient | None = None
@@ -19,7 +20,8 @@ def get_client() -> MongoClient:
 
 def get_db():
     """Return the ssb_connect_feed database handle."""
-    return get_client()[settings.MONGO_DB_NAME]
+    # Never allow a URI's w=0 option to turn unacknowledged writes into success.
+    return get_client().get_database(settings.MONGO_DB_NAME, write_concern=WriteConcern(w='majority'))
 
 
 def get_posts_col() -> Collection:

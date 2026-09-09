@@ -3,6 +3,7 @@
  * All backend calls go through this file.
  */
 import axios from 'axios';
+import { refreshSession } from './session';
 
 const PRODUCTION_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://ssb-connect-api.onrender.com/api';
 
@@ -36,6 +37,8 @@ const normalizeApiBaseUrl = (url: string) => {
 
 const API_BASE_URL = normalizeApiBaseUrl(resolveApiEnvUrl());
 
+export const ensureChatSession = () => refreshSession(API_BASE_URL);
+
 const resolveApiOrigin = () => {
   const normalized = normalizeApiBaseUrl(resolveApiEnvUrl());
   if (/^https?:\/\//i.test(normalized)) {
@@ -51,7 +54,7 @@ const API_ORIGIN = resolveApiOrigin();
 
 const api = axios.create({
   baseURL: API_BASE_URL,
-  headers: { 'Content-Type': 'application/json' },
+  timeout: 30000,
 });
 
 const AUTH_NO_REFRESH_PATHS = ['/auth/token/', '/auth/register/', '/auth/token/refresh/'];
@@ -79,20 +82,12 @@ api.interceptors.response.use(
     ) {
       orig._retry = true;
       try {
-        const refresh = localStorage.getItem('refresh_token');
-        if (!refresh) throw new Error('No refresh token');
-        const res = await axios.post(`${API_BASE_URL}/auth/token/refresh/`, { refresh });
-        localStorage.setItem('access_token', res.data.access);
-        if (res.data.refresh) {
-          localStorage.setItem('refresh_token', res.data.refresh);
-        }
-        orig.headers.Authorization = `Bearer ${res.data.access}`;
+        const rejectedAccess = String(orig.headers.Authorization || '').replace(/^Bearer /, '');
+        const token = await refreshSession(API_BASE_URL, rejectedAccess);
+        orig.headers.Authorization = `Bearer ${token}`;
         return api(orig);
-      } catch {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        window.dispatchEvent(new Event('auth:logout'));
-        window.location.href = '/login';
+      } catch (refreshError) {
+        return Promise.reject(refreshError);
       }
     }
     return Promise.reject(error);
@@ -158,7 +153,7 @@ export const AuthService = {
 // ── Profile ──────────────────────────────────────────────────────────────────
 export const ProfileService = {
   getMe: () => api.get('/profiles/me/'),
-  updateMe: (data: any) => api.patch('/profiles/me/', data),
+  updateMe: (data: Record<string, unknown> | FormData) => api.patch('/profiles/me/', data),
   getByUsername: (username: string) => api.get(`/profiles/u/${username}/`),
   getConnectionStatus: (username: string) => api.get(`/profiles/u/${username}/connection/`),
   discover: (params?: { search?: string; city?: string; entry_type?: string; page?: number }) =>
@@ -226,7 +221,7 @@ export const PracticeService = {
 };
 
 export const AIMentorService = {
-  sendMessage: (module: string, message: string, history: any[]) =>
+  sendMessage: (module: string, message: string, history: { sender: string; text: string }[]) =>
     api.post('/ai/mentor/', { module, message, history }),
 };
 
@@ -291,8 +286,9 @@ export const ChatService = {
   getConversations: () => api.get('/conversations/'),
 
   /** Get messages for a conversation (also marks them as read) */
-  getMessages: (conversationId: number) =>
-    api.get(`/conversations/${conversationId}/messages/`),
+  getMessages: (conversationId: number, before?: number) =>
+    api.get(`/conversations/${conversationId}/messages/`, { params: { before } }),
+  getMessage: (id: number) => api.get(`/messages/${id}/`),
 
   /** Send a new message in a conversation */
   sendMessage: (conversationId: number, body: string) =>

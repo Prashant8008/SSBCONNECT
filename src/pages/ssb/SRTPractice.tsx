@@ -1,4 +1,3 @@
-import React from 'react';
 import TimedPromptPractice from '../../components/ssb/TimedPromptPractice';
 import { AIService } from '../../services/api';
 

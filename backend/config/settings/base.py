@@ -172,13 +172,14 @@ if CLOUDINARY_CLOUD_NAME and CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET:
     if 'cloudinary' not in INSTALLED_APPS:
         INSTALLED_APPS.append('cloudinary')
     
-    import cloudinary
-    cloudinary.config(
-        cloud_name = CLOUDINARY_CLOUD_NAME,
-        api_key    = CLOUDINARY_API_KEY,
-        api_secret = CLOUDINARY_API_SECRET,
-        secure     = True
-    )
+    # The SDK reads this after Django settings have finished loading.
+    # Importing the SDK here can initialize Django from partial settings.
+    CLOUDINARY = {
+        'cloud_name': CLOUDINARY_CLOUD_NAME,
+        'api_key': CLOUDINARY_API_KEY,
+        'api_secret': CLOUDINARY_API_SECRET,
+        'secure': True,
+    }
     
     CLOUDINARY_STORAGE = {
         'CLOUD_NAME': CLOUDINARY_CLOUD_NAME,
@@ -210,6 +211,7 @@ LOGIN_URL = 'login'
 EMAIL_BACKEND = config('EMAIL_BACKEND', default='django.core.mail.backends.console.EmailBackend')
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='SSB Connect <no-reply@ssbconnect.local>')
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:5173,http://127.0.0.1:5173', cast=Csv())
+CORS_EXPOSE_HEADERS = ['X-Has-More']
 CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='http://localhost:5173,http://127.0.0.1:5173', cast=Csv())
 
 REST_FRAMEWORK = {
@@ -237,6 +239,8 @@ if CHANNEL_LAYER_BACKEND == 'channels_redis.core.RedisChannelLayer':
     CHANNEL_LAYERS['default']['CONFIG'] = {'hosts': [config('REDIS_URL', default='redis://127.0.0.1:6379/0')]}
 
 # MongoDB (for post/comment/like feed data)
+SOCIAL_STORAGE_BACKEND = config('SOCIAL_STORAGE_BACKEND', default='sql')
+# Retained only for the legacy adapter and read-only migration source.
 MONGO_URI = config('MONGO_URI', default='mongodb://localhost:27017')
 MONGO_DB_NAME = config('MONGO_DB_NAME', default='ssb_connect_feed')
 

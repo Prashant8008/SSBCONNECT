@@ -93,6 +93,24 @@ class StudyGroupSerializer(serializers.ModelSerializer):
 class GroupMemberSerializer(serializers.ModelSerializer):
     user = UserSerializer(read_only=True)
 
+    def validate(self, attrs):
+        request = self.context['request']
+        if self.instance is None:
+            if attrs.get('role', 'MEMBER') != 'MEMBER':
+                raise serializers.ValidationError({'role': 'New members must join as MEMBER.'})
+            group = attrs.get('group')
+            if group and GroupMember.objects.filter(group=group, user=request.user).exists():
+                raise serializers.ValidationError({'group': 'You are already a member.'})
+        else:
+            if 'group' in attrs and attrs['group'].pk != self.instance.group_id:
+                raise serializers.ValidationError({'group': 'A membership cannot change groups.'})
+            if 'role' in attrs and attrs['role'] != self.instance.role:
+                if self.instance.role == 'OWNER' or attrs['role'] == 'OWNER':
+                    raise serializers.ValidationError({'role': 'Ownership cannot be changed here.'})
+                if self.instance.group.created_by_id != request.user.pk:
+                    raise serializers.ValidationError({'role': 'Only the group owner can change roles.'})
+        return attrs
+
     class Meta:
         model = GroupMember
         fields = '__all__'

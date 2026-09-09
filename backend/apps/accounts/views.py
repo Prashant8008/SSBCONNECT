@@ -8,10 +8,22 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.network.models import Follow, FriendRequest
+from apps.network.services import get_friend_user_ids
 from .models import Profile
 from .serializers import ProfileSerializer, RegisterSerializer, UserSerializer
+from .verification import verification_token, SALT
 
 User = get_user_model()
+
+
+def visible_profiles(user):
+    qs = Profile.objects.select_related('user')
+    if user.is_staff:
+        return qs.all()
+    visibility = Q(public_profile=True, friends_only=False)
+    if user.is_authenticated:
+        visibility |= Q(user=user) | Q(friends_only=True, user_id__in=get_friend_user_ids(user))
+    return qs.filter(visibility)
 
 
 class RegisterView(generics.CreateAPIView):
@@ -21,7 +33,7 @@ class RegisterView(generics.CreateAPIView):
 
     def perform_create(self, serializer):
         user = serializer.save()
-        token = signing.TimestampSigner().sign(user.pk)
+        token = verification_token(user)
         verify_url = self.request.build_absolute_uri(f'/api/auth/verify-email/?token={token}')
         send_mail('Verify your SSB Connect email', f'Open this link to verify your email: {verify_url}', settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=True)
 
@@ -32,12 +44,12 @@ class VerifyEmailView(generics.GenericAPIView):
     def get(self, request):
         token = request.query_params.get('token', '')
         try:
-            user_id = signing.TimestampSigner().unsign(token, max_age=60 * 60 * 24)
-            user = User.objects.get(pk=user_id)
-        except Exception:
+            payload = signing.loads(token, salt=SALT, max_age=60 * 60 * 24)
+            user = User.objects.get(pk=payload['user_id'], email=payload['email'])
+        except (signing.BadSignature, User.DoesNotExist, KeyError, TypeError, ValueError):
             return Response({'detail': 'Invalid or expired verification token.'}, status=400)
-        user.is_email_verified = True
-        user.save(update_fields=['is_email_verified'])
+        if not User.objects.filter(pk=user.pk, email=payload['email']).update(is_email_verified=True):
+            return Response({'detail': 'Email changed. Request a new verification link.'}, status=400)
         return Response({'detail': 'Email verified.'})
 
 
@@ -45,7 +57,7 @@ class ResendVerificationView(generics.GenericAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
-        token = signing.TimestampSigner().sign(request.user.pk)
+        token = verification_token(request.user)
         verify_url = request.build_absolute_uri(f'/api/auth/verify-email/?token={token}')
         send_mail('Verify your SSB Connect email', f'Open this link to verify your email: {verify_url}', settings.DEFAULT_FROM_EMAIL, [request.user.email], fail_silently=True)
         return Response({'detail': 'Verification email sent.'})
@@ -55,7 +67,7 @@ class UserViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = User.objects.select_related('profile').all()
     serializer_class = UserSerializer
     permission_classes = [permissions.IsAuthenticated]
-    search_fields = ['username', 'first_name', 'last_name', 'email', 'profile__city', 'profile__state']
+    search_fields = ['username', 'first_name', 'last_name']
     ordering_fields = ['date_joined', 'username']
 
     @action(detail=False, methods=['get', 'patch'], permission_classes=[permissions.IsAuthenticated])
@@ -76,10 +88,7 @@ class ProfileViewSet(viewsets.ReadOnlyModelViewSet):
     ordering_fields = ['created_at', 'reporting_date', 'ssb_attempts']
 
     def get_queryset(self):
-        qs = Profile.objects.select_related('user').all()
-        if not self.request.user.is_staff:
-            qs = qs.filter(public_profile=True)
-        return qs
+        return visible_profiles(self.request.user)
 
     @action(detail=False, methods=['get', 'patch'], permission_classes=[permissions.IsAuthenticated])
     def me(self, request):
@@ -94,12 +103,9 @@ class ProfileViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=['get'], url_path=r'u/(?P<username>[\w.@+-]+)')
     def by_username(self, request, username=None):
         try:
-            profile = Profile.objects.select_related('user').get(user__username=username)
+            profile = self.get_queryset().get(user__username=username)
         except Profile.DoesNotExist:
             return Response({'detail': 'Profile not found.'}, status=404)
-
-        if not profile.public_profile and profile.user != request.user and not request.user.is_staff:
-            return Response({'detail': 'This profile is private.'}, status=403)
 
         return Response(self.get_serializer(profile).data)
 
@@ -111,7 +117,7 @@ class ProfileViewSet(viewsets.ReadOnlyModelViewSet):
     )
     def connection(self, request, username=None):
         try:
-            profile = Profile.objects.select_related('user').get(user__username=username)
+            profile = self.get_queryset().get(user__username=username)
         except Profile.DoesNotExist:
             return Response({'detail': 'Profile not found.'}, status=404)
 

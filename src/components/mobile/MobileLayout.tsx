@@ -1,10 +1,9 @@
 import React from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
-import { Home, MapPin, Shield, Trophy, MessageSquare, User } from 'lucide-react';
+import { NavLink } from 'react-router-dom';
+import { Home, MapPin, Shield, Trophy, MessageSquare } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 const MobileLayout = ({ children }: { children: React.ReactNode }) => {
-  const location = useLocation();
 
   const navItems = [
     { icon: <Home size={24} />, label: 'Feed', to: '/feed' },

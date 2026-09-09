@@ -1,4 +1,3 @@
-import React from 'react';
 import PictureStoryPractice from '../../components/ssb/PictureStoryPractice';
 import { AIService } from '../../services/api';
 

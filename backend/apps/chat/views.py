@@ -1,12 +1,13 @@
-from django.db.models import Max
+from django.db.models import Max, prefetch_related_objects
+from django.db import transaction
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from .models import Conversation, Message
 from .serializers import ConversationSerializer, MessageSerializer
-from .services import clear_messages_for_user, messages_for_user
+from .services import clear_messages_for_user, messages_for_user, visible_messages, broadcast_message
 
 
 class ConversationViewSet(viewsets.ModelViewSet):
@@ -53,12 +54,28 @@ class ConversationViewSet(viewsets.ModelViewSet):
     def messages(self, request, pk=None):
         """GET /api/conversations/<id>/messages/ — fetch visible messages and mark as read."""
         conv = self.get_object()
-        msgs = messages_for_user(request.user, conv).select_related('sender').order_by('created_at')
-        unread = msgs.exclude(read_by=request.user).exclude(sender=request.user)
-        for m in unread:
-            m.read_by.add(request.user)
+        msgs = messages_for_user(request.user, conv).select_related('sender').prefetch_related('read_by').order_by('-id')
+        before = request.query_params.get('before')
+        if before:
+            try:
+                before = int(before)
+                if before < 1:
+                    raise ValueError
+            except ValueError:
+                raise ValidationError({'before': 'A positive message ID is required.'})
+            msgs = msgs.filter(id__lt=before)
+        page = list(msgs[:101])
+        has_more = len(page) > 100
+        msgs = list(reversed(page[:100]))
+        Message.read_by.through.objects.bulk_create([
+            Message.read_by.through(message_id=m.pk, user_id=request.user.pk)
+            for m in msgs if m.sender_id != request.user.pk
+        ], ignore_conflicts=True)
+        for msg in msgs:
+            msg._prefetched_objects_cache.pop('read_by', None)
+        prefetch_related_objects(msgs, 'read_by')
         serializer = MessageSerializer(msgs, many=True, context={'request': request})
-        return Response(serializer.data)
+        return Response(serializer.data, headers={'X-Has-More': str(has_more).lower()})
 
     @action(detail=False, methods=['get'], permission_classes=[permissions.IsAuthenticated])
     def with_user(self, request):
@@ -98,8 +115,7 @@ class MessageViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return (
-            Message.objects
-            .filter(conversation__participants=self.request.user)
+            visible_messages(self.request.user)
             .select_related('conversation', 'sender')
         )
 
@@ -109,6 +125,7 @@ class MessageViewSet(viewsets.ModelViewSet):
             raise PermissionDenied('You are not a participant in this conversation.')
         message = serializer.save(sender=self.request.user)
         message.read_by.add(self.request.user)
+        transaction.on_commit(lambda: broadcast_message(message))
 
     def perform_update(self, serializer):
         if serializer.instance.sender_id != self.request.user.id:

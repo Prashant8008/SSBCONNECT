@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { toApiError } from '../lib/apiError';
+import { useState, useEffect } from 'react';
 import { Routes, Route, NavLink, useNavigate } from 'react-router-dom';
 import {
   User,
@@ -13,10 +14,7 @@ import {
   Sun,
   Moon,
   Laptop,
-  Smartphone,
-  CheckCircle,
-  Eye
-} from 'lucide-react';
+  Smartphone} from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { cn } from '../lib/utils';
 import { AuthService, ProfileService } from '../services/api';
@@ -135,7 +133,8 @@ const AccountSettings = () => {
       });
       await ProfileService.updateMe({ bio: bio.trim() });
       setMessage('Account updated successfully.');
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       setMessage(e.response?.data?.detail || 'Failed to save changes.');
     } finally {
       setSaving(false);
@@ -246,7 +245,6 @@ const AccountSettings = () => {
 const PrivacySettings = () => {
   const [publicProfile, setPublicProfile] = useState(true);
   const [friendsOnly, setFriendsOnly] = useState(false);
-  const [showStats, setShowStats] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -260,7 +258,7 @@ const PrivacySettings = () => {
       .finally(() => setLoading(false));
   }, []);
 
-  const toggleSwitch = async (mode: 'public' | 'private' | 'stats', checked: boolean) => {
+  const toggleSwitch = async (mode: 'public' | 'private', checked: boolean) => {
     setSaving(true);
     setMessage('');
     try {
@@ -274,8 +272,6 @@ const PrivacySettings = () => {
         await ProfileService.updateMe(updates);
         setPublicProfile(!checked);
         setFriendsOnly(checked);
-      } else if (mode === 'stats') {
-        setShowStats(checked);
       }
       setMessage('Privacy settings saved.');
     } catch {
@@ -307,6 +303,7 @@ const PrivacySettings = () => {
           </div>
           <button
             onClick={() => toggleSwitch('public', !publicProfile)}
+            role="switch" aria-checked={publicProfile} aria-label="Public profile visibility"
             disabled={saving}
             className={cn(
               "w-11 h-6 rounded-full p-1 transition-colors relative duration-200",
@@ -323,20 +320,21 @@ const PrivacySettings = () => {
         {/* Toggle 2: Show Practice Stats */}
         <div className="flex items-center justify-between">
           <div>
-            <h4 className="font-bold text-xs text-[#000317]">Show Practice Radar Stats</h4>
-            <p className="text-[11px] text-[#6B7280] mt-0.5">Allow others to see your OLQ progress charts and mock results.</p>
+            <h4 className="font-bold text-xs text-[#000317]">Friends-only Profile</h4>
+            <p className="text-[11px] text-[#6B7280] mt-0.5">Only your accepted connections can view your profile.</p>
           </div>
           <button
-            onClick={() => toggleSwitch('stats', !showStats)}
+            onClick={() => toggleSwitch('private', !friendsOnly)}
+            role="switch" aria-checked={friendsOnly} aria-label="Friends-only profile"
             disabled={saving}
             className={cn(
               "w-11 h-6 rounded-full p-1 transition-colors relative duration-200",
-              showStats ? "bg-[#ffe08f]" : "bg-slate-200"
+              friendsOnly ? "bg-[#ffe08f]" : "bg-slate-200"
             )}
           >
             <div className={cn(
               "bg-white w-4 h-4 rounded-full shadow-sm transition-transform duration-200",
-              showStats ? "translate-x-5" : "translate-x-0"
+              friendsOnly ? "translate-x-5" : "translate-x-0"
             )} />
           </button>
         </div>

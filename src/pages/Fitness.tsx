@@ -1,4 +1,3 @@
-import React from 'react';
 import { Card } from '../components/ui/Card';
 import { 
   Activity, 
@@ -105,7 +104,7 @@ const Fitness = () => {
   );
 };
 
-const StatCard = ({ icon, label, value, unit, trend }: any) => (
+const StatCard = ({ icon, label, value, unit, trend }: { icon: React.ReactNode; label: string; value: string; unit: string; trend: string }) => (
   <Card className="p-4">
     <div className="flex items-center justify-between mb-2">
       <div className="p-2 bg-navy-50 rounded-lg">{icon}</div>

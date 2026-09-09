@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Shield, User, Users, Brain, Award } from 'lucide-react';
-import { motion } from 'framer-motion';
 import AuthPanel from '../../components/auth/AuthPanel';
 
 const Register = () => {

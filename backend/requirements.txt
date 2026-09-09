@@ -27,7 +27,7 @@ django-cloudinary-storage>=0.3.0
 cloudinary>=1.44.2
 pymupdf>=1.24.0
 
-# MongoDB feed
+# MongoDB migration source and temporary rollback adapter
 pymongo>=4.6.0
 
 # AI (Groq)

@@ -14,14 +14,15 @@ from apps.practice.models import PracticePrompt, PracticeSubmission
 from apps.resources.forms import NoteForm
 from apps.resources.models import Note
 from apps.social.forms import CommentForm, PostForm
-from apps.social import mongo_models as mm
+from apps.social import storage as mm
+from apps.social.access import visible_group_ids, visible_post
 
 User = get_user_model()
 
 
 def home(request):
     context = {
-        'posts': mm.get_feed(page=1, page_size=8),
+        'posts': mm.get_feed(page=1, page_size=8, visible_group_ids=visible_group_ids(request.user)),
         'nearby_profiles': Profile.objects.select_related('user')[:6],
         'events': Event.objects.select_related('host')[:5],
         'groups': StudyGroup.objects.select_related('created_by')[:5],
@@ -52,7 +53,7 @@ def profile_page(request, username=None):
             return redirect('register-page')
         user = first_profile.user
     profile = get_object_or_404(Profile, user=user)
-    posts = mm.get_feed(page=1, page_size=12, author_id=user.id)
+    posts = mm.get_feed(page=1, page_size=12, author_id=user.id, visible_group_ids=visible_group_ids(request.user))
     return render(request, 'profiles/profile.html', {'profile': profile, 'posts': posts})
 
 
@@ -68,8 +69,10 @@ def create_post_page(request):
 
 
 def post_detail_page(request, pk):
-    post = mm.get_post(pk)
-    if not post:
+    from rest_framework.exceptions import NotFound
+    try:
+        post = visible_post(request.user, pk)
+    except (NotFound, ValueError):
         from django.http import Http404
         raise Http404
     comments = mm.get_comments(pk)

@@ -4,7 +4,7 @@ from rest_framework.response import Response
 
 from config.permissions import IsOwnerOrReadOnly
 from .models import Event, RSVP
-from .serializers import EventSerializer, RSVPSerializer
+from .serializers import EventSerializer, RSVPSerializer, RSVPStatusSerializer
 
 
 class EventViewSet(viewsets.ModelViewSet):
@@ -21,15 +21,18 @@ class EventViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated])
     def rsvp(self, request, pk=None):
         event = self.get_object()
+        serializer = RSVPStatusSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         rsvp, _ = RSVP.objects.update_or_create(
             event=event,
             user=request.user,
-            defaults={'status': request.data.get('status', 'GOING')},
+            defaults=serializer.validated_data,
         )
         return Response(RSVPSerializer(rsvp).data)
 
 
 class RSVPViewSet(viewsets.ModelViewSet):
+    http_method_names = ['get', 'patch', 'delete', 'head', 'options']
     serializer_class = RSVPSerializer
     permission_classes = [permissions.IsAuthenticated]
     filterset_fields = ['event', 'status']

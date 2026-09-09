@@ -57,18 +57,10 @@ def create_post(author_id: int, author_username: str, author_avatar: str,
         "created_at": _now(),
         "updated_at": _now(),
     }
-    try:
-        result = get_posts_col().insert_one(doc)
-        doc["id"] = str(result.inserted_id)
-        doc.pop("_id", None)
-        return doc
-    except Exception as e:
-        import logging
-        import uuid
-        logging.error(f"Failed to create post in MongoDB: {e}")
-        doc["id"] = f"fallback-{uuid.uuid4()}"
-        doc.pop("_id", None)
-        return doc
+    result = get_posts_col().insert_one(doc)
+    doc["id"] = str(result.inserted_id)
+    doc.pop("_id", None)
+    return doc
 
 
 def _build_filter(
@@ -76,6 +68,7 @@ def _build_filter(
     author_id: int = None,
     group_id=None,
     author_ids: list[int] | None = None,
+    visible_group_ids: list[int] | None = None,
 ) -> dict:
     filt: dict = {}
     if post_type:
@@ -90,7 +83,13 @@ def _build_filter(
             expanded.extend([int(aid), str(aid)])
         filt["author_id"] = {"$in": expanded}
     if group_id is not None:
-        filt["group_id"] = group_id
+        gid = int(group_id)
+        filt["group_id"] = {"$in": [gid, str(gid)]}
+    if visible_group_ids is not None:
+        allowed = [None, '']
+        for gid in visible_group_ids:
+            allowed.extend([gid, str(gid)])
+        filt['$and'] = [{'group_id': {'$in': allowed}}]
     return filt
 
 
@@ -101,68 +100,50 @@ def get_feed(
     author_id: int = None,
     group_id=None,
     author_ids: list[int] | None = None,
+    visible_group_ids: list[int] | None = None,
 ) -> list[dict]:
-    try:
-        filt = _build_filter(
-            post_type=post_type,
-            author_id=author_id,
-            group_id=group_id,
-            author_ids=author_ids,
-        )
-        skip = (page - 1) * page_size
-        cursor = (
-            get_posts_col()
-            .find(filt)
-            .sort("created_at", -1)
-            .skip(skip)
-            .limit(page_size)
-        )
-        return [_str_id(doc) for doc in cursor]
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to fetch posts from MongoDB: {e}")
-        return []
+    filt = _build_filter(
+        post_type=post_type,
+        author_id=author_id,
+        group_id=group_id,
+        author_ids=author_ids,
+        visible_group_ids=visible_group_ids,
+    )
+    skip = (page - 1) * page_size
+    cursor = (
+        get_posts_col()
+        .find(filt)
+        .sort("created_at", -1)
+        .skip(skip)
+        .limit(page_size)
+    )
+    return [_str_id(doc) for doc in cursor]
 
 
 def get_post(post_id: str) -> dict | None:
-    try:
-        doc = get_posts_col().find_one({"_id": _oid(post_id)})
-        return _str_id(doc) if doc else None
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to get post {post_id} from MongoDB: {e}")
-        return None
+    doc = get_posts_col().find_one({"_id": _oid(post_id)})
+    return _str_id(doc) if doc else None
 
 
 def update_post(post_id: str, author_id: int, data: dict) -> dict | None:
     allowed = {"title", "body", "post_type", "image_url", "video_url", "document_url"}
     update_data = {k: v for k, v in data.items() if k in allowed}
     update_data["updated_at"] = _now()
-    try:
-        result = get_posts_col().find_one_and_update(
-            {"_id": _oid(post_id), "author_id": author_id},
-            {"$set": update_data},
-            return_document=True,
-        )
-        return _str_id(result) if result else None
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to update post {post_id} in MongoDB: {e}")
-        return None
+    result = get_posts_col().find_one_and_update(
+        {"_id": _oid(post_id), "author_id": author_id},
+        {"$set": update_data},
+        return_document=True,
+    )
+    return _str_id(result) if result else None
 
 
 def delete_post(post_id: str, author_id: int) -> bool:
-    try:
-        result = get_posts_col().delete_one(
-            {"_id": _oid(post_id), "author_id": author_id}
-        )
-        if result.deleted_count:
-            get_comments_col().delete_many({"post_id": post_id})
-        return result.deleted_count > 0
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to delete post {post_id} in MongoDB: {e}")
-        return False
+    result = get_posts_col().delete_one(
+        {"_id": _oid(post_id), "author_id": author_id}
+    )
+    if result.deleted_count:
+        get_comments_col().delete_many({"post_id": post_id})
+    return result.deleted_count > 0
 
 
 # ─────────────────────────────────────────────
@@ -171,32 +152,20 @@ def delete_post(post_id: str, author_id: int) -> bool:
 
 def toggle_like(post_id: str, user_id: int) -> dict:
     """Toggle like — returns {liked: bool, likes_count: int}."""
-    try:
-        col = get_posts_col()
-        post = col.find_one({"_id": _oid(post_id)}, {"likes": 1})
-        if post is None:
-            raise ValueError("Post not found")
-
-        already_liked = user_id in post.get("likes", [])
-        if already_liked:
-            col.update_one(
-                {"_id": _oid(post_id)},
-                {"$pull": {"likes": user_id}, "$inc": {"likes_count": -1}}
-            )
-        else:
-            col.update_one(
-                {"_id": _oid(post_id)},
-                {"$addToSet": {"likes": user_id}, "$inc": {"likes_count": 1}}
-            )
-
-        updated = col.find_one({"_id": _oid(post_id)}, {"likes_count": 1})
-        return {"liked": not already_liked, "likes_count": updated["likes_count"]}
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to toggle like on post {post_id} in MongoDB: {e}")
-        if isinstance(e, ValueError):
-            raise e
-        return {"liked": False, "likes_count": 0}
+    col = get_posts_col()
+    likes = {'$ifNull': ['$likes', []]}
+    updated = col.find_one_and_update(
+        {'_id': _oid(post_id)},
+        [{'$set': {'likes': {'$cond': [
+            {'$in': [user_id, likes]},
+            {'$setDifference': [likes, [user_id]]},
+            {'$setUnion': [likes, [user_id]]},
+        ]}}}, {'$set': {'likes_count': {'$size': '$likes'}}}],
+        return_document=True,
+    )
+    if updated is None:
+        raise ValueError('Post not found')
+    return {'liked': user_id in updated['likes'], 'likes_count': updated['likes_count']}
 
 
 # ─────────────────────────────────────────────
@@ -204,24 +173,17 @@ def toggle_like(post_id: str, user_id: int) -> dict:
 # ─────────────────────────────────────────────
 
 def toggle_save(post_id: str, user_id: int) -> dict:
-    try:
-        col = get_posts_col()
-        post = col.find_one({"_id": _oid(post_id)}, {"saved_by": 1})
-        if post is None:
-            raise ValueError("Post not found")
+    col = get_posts_col()
+    post = col.find_one({"_id": _oid(post_id)}, {"saved_by": 1})
+    if post is None:
+        raise ValueError("Post not found")
 
-        already_saved = user_id in post.get("saved_by", [])
-        if already_saved:
-            col.update_one({"_id": _oid(post_id)}, {"$pull": {"saved_by": user_id}})
-        else:
-            col.update_one({"_id": _oid(post_id)}, {"$addToSet": {"saved_by": user_id}})
-        return {"saved": not already_saved}
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to toggle save on post {post_id} in MongoDB: {e}")
-        if isinstance(e, ValueError):
-            raise e
-        return {"saved": False}
+    already_saved = user_id in post.get("saved_by", [])
+    if already_saved:
+        col.update_one({"_id": _oid(post_id)}, {"$pull": {"saved_by": user_id}})
+    else:
+        col.update_one({"_id": _oid(post_id)}, {"$addToSet": {"saved_by": user_id}})
+    return {"saved": not already_saved}
 
 
 # ─────────────────────────────────────────────
@@ -238,53 +200,40 @@ def add_comment(post_id: str, author_id: int, author_username: str,
         "body": body,
         "created_at": _now(),
     }
-    try:
-        result = get_comments_col().insert_one(doc)
-        # Increment comments_count on the post
-        get_posts_col().update_one(
-            {"_id": _oid(post_id)},
-            {"$inc": {"comments_count": 1}}
-        )
-        doc["id"] = str(result.inserted_id)
-        doc.pop("_id", None)
-        return doc
-    except Exception as e:
-        import logging
-        import uuid
-        logging.error(f"Failed to add comment to post {post_id} in MongoDB: {e}")
-        doc["id"] = f"fallback-{uuid.uuid4()}"
-        doc.pop("_id", None)
-        return doc
+    result = get_comments_col().insert_one(doc)
+    # Increment comments_count on the post
+    get_posts_col().update_one(
+        {"_id": _oid(post_id)},
+        {"$inc": {"comments_count": 1}}
+    )
+    doc["id"] = str(result.inserted_id)
+    doc.pop("_id", None)
+    return doc
 
 
 def get_comments(post_id: str) -> list[dict]:
-    try:
-        cursor = (get_comments_col()
-                  .find({"post_id": post_id})
-                  .sort("created_at", 1))
-        return [_str_id(doc) for doc in cursor]
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to get comments for post {post_id} from MongoDB: {e}")
-        return []
+    cursor = (get_comments_col()
+              .find({"post_id": post_id})
+              .sort("created_at", 1))
+    return [_str_id(doc) for doc in cursor]
+
+
+def get_comment(comment_id: str) -> dict | None:
+    doc = get_comments_col().find_one({'_id': _oid(comment_id)})
+    return _str_id(doc) if doc else None
 
 
 def delete_comment(comment_id: str, author_id: int, post_id: str) -> bool:
     from bson import ObjectId as OID
-    try:
-        result = get_comments_col().delete_one(
-            {"_id": OID(comment_id), "author_id": author_id}
+    result = get_comments_col().delete_one(
+        {"_id": OID(comment_id), "author_id": author_id, "post_id": post_id}
+    )
+    if result.deleted_count:
+        get_posts_col().update_one(
+            {"_id": _oid(post_id)},
+            {"$inc": {"comments_count": -1}}
         )
-        if result.deleted_count:
-            get_posts_col().update_one(
-                {"_id": _oid(post_id)},
-                {"$inc": {"comments_count": -1}}
-            )
-        return result.deleted_count > 0
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to delete comment {comment_id} in MongoDB: {e}")
-        return False
+    return result.deleted_count > 0
 
 
 def count_posts(
@@ -292,16 +241,13 @@ def count_posts(
     author_id: int = None,
     group_id=None,
     author_ids: list[int] | None = None,
+    visible_group_ids: list[int] | None = None,
 ) -> int:
-    try:
-        filt = _build_filter(
-            post_type=post_type,
-            author_id=author_id,
-            group_id=group_id,
-            author_ids=author_ids,
-        )
-        return get_posts_col().count_documents(filt)
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to count posts in MongoDB: {e}")
-        return 0
+    filt = _build_filter(
+        post_type=post_type,
+        author_id=author_id,
+        group_id=group_id,
+        author_ids=author_ids,
+        visible_group_ids=visible_group_ids,
+    )
+    return get_posts_col().count_documents(filt)

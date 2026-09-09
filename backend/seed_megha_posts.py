@@ -1,5 +1,5 @@
 """
-Seed MongoDB with posts, comments, and likes for MeetMegha (Megha Choudhary).
+Seed SQL with posts, comments, and likes for MeetMegha (Megha Choudhary).
 Run: python seed_megha_posts.py
 """
 import os
@@ -12,8 +12,8 @@ os.environ['DJANGO_SETTINGS_MODULE'] = 'config.settings'
 import django
 django.setup()
 
-from bson import ObjectId
-from apps.social.mongo_models import create_post, add_comment, toggle_like, get_posts_col
+from apps.social.storage import create_post, add_comment, toggle_like
+from apps.social.models import FeedPost
 
 # ── Megha's profile ─────────────────────────────────────────────────────────
 AUTHOR_ID = 5
@@ -152,10 +152,7 @@ def main():
         )
         # Backdate so posts are spread over the past week
         post_time = base_time - timedelta(days=len(POSTS) - i, hours=random.randint(1, 12))
-        get_posts_col().update_one(
-            {'_id': ObjectId(post['id'])},
-            {'$set': {'created_at': post_time, 'updated_at': post_time}},
-        )
+        FeedPost.objects.filter(pk=post['id']).update(created_at=post_time, updated_at=post_time)
         created_posts.append(post)
         label = pdata['title'] or pdata['body'][:50]
         print(f'  [+] Post {i + 1}: {label}')
@@ -175,8 +172,8 @@ def main():
         add_comment(post_id, commenter_id, commenter_uname, body)
         print(f'  [+] Comment by {commenter_uname} on post {post_idx + 1}')
 
-    total = get_posts_col().count_documents({'author_id': AUTHOR_ID})
-    print(f'\nDone! MeetMegha now has {total} posts in MongoDB.')
+    total = FeedPost.objects.filter(author_id=AUTHOR_ID).count()
+    print(f'\nDone! MeetMegha now has {total} posts in SQL.')
 
 
 if __name__ == '__main__':

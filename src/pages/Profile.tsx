@@ -1,15 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import { toApiError } from '../lib/apiError';
+import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  MapPin, Calendar, GraduationCap, Shield, Award, Edit3,
-  Share2, CheckCircle2, Trophy, Grid, Heart,
-  Loader2, Save, X, MessageCircle, FileText, ExternalLink, ChevronDown,
-  BookOpen, Info, CheckCircle
-} from 'lucide-react';
-import { Card } from '../components/ui/Card';
+  MapPin, GraduationCap, Shield, Edit3,
+  Grid, Heart,
+  Loader2, Save, X, MessageCircle, FileText, ChevronDown,
+  BookOpen} from 'lucide-react';
 import { cn } from '../lib/utils';
-import { ProfileService, AuthService, FeedService } from '../services/api';
+import { ProfileService, AuthService } from '../services/api';
 import ConnectActions, { ConnectionStatus } from '../components/social/ConnectActions';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -95,14 +94,14 @@ const EditProfileModal = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const set = (field: string, value: any) =>
+  const set = (field: string, value: string | number) =>
     setForm(prev => ({ ...prev, [field]: value }));
 
   const handleSave = async () => {
     setSaving(true);
     setError('');
     try {
-      const payload: Record<string, any> = { ...form };
+      const payload: Record<string, string | number | null> = { ...form };
       const numericFields = ['age', 'graduation_year', 'ssb_attempts'];
       for (const field of numericFields) {
         if (payload[field] === '' || payload[field] === null || payload[field] === undefined) {
@@ -114,7 +113,8 @@ const EditProfileModal = ({
       const res = await ProfileService.updateMe(payload);
       onSaved(res.data);
       onClose();
-    } catch (e: any) {
+    } catch (caught: unknown) {
+      const e = toApiError(caught);
       const data = e.response?.data;
       if (data && typeof data === 'object' && !data.detail) {
         const messages = Object.entries(data)
@@ -170,7 +170,7 @@ const EditProfileModal = ({
               {['city', 'state', 'country'].map(field => (
                 <input
                   key={field}
-                  value={(form as any)[field]}
+                  value={form[field as keyof typeof form]}
                   onChange={e => set(field, e.target.value)}
                   placeholder={field.charAt(0).toUpperCase() + field.slice(1)}
                   className="bg-[#f2f3f7] border border-[#c6c6cf]/40 rounded-xl p-3 text-sm focus:ring-1 focus:ring-[#000317] outline-none"

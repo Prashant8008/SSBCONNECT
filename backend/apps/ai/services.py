@@ -1,21 +1,53 @@
 import base64
 import json
+import io
+from PIL import Image, UnidentifiedImageError
+from decouple import config
 
 from groq import Groq
 
-VISION_MODEL = 'llama-3.2-11b-vision-preview'
-TEXT_MODEL = 'llama-3.3-70b-versatile'
+VISION_MODEL = config('GROQ_VISION_MODEL', default='qwen/qwen3.6-27b')
+TEXT_MODEL = config('GROQ_TEXT_MODEL', default='openai/gpt-oss-120b')
+
+
+class InvalidAIResponse(Exception):
+    pass
 
 
 def _image_to_data_url(uploaded_file) -> str:
-    data = uploaded_file.read()
-    mime = uploaded_file.content_type or 'image/jpeg'
+    if uploaded_file.size > 5 * 1024 * 1024:
+        raise ValueError('Image must be 5 MB or smaller.')
+    data = uploaded_file.read(5 * 1024 * 1024 + 1)
+    try:
+        with Image.open(io.BytesIO(data)) as picture:
+            if picture.width * picture.height > 16000000 or picture.format not in ('JPEG', 'PNG', 'WEBP'):
+                raise ValueError('Use a JPEG, PNG, or WebP image up to 16 megapixels.')
+            mime = Image.MIME[picture.format]
+            picture.verify()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        raise ValueError('Upload a valid image.')
     b64 = base64.b64encode(data).decode('utf-8')
     return f'data:{mime};base64,{b64}'
 
 
 def _parse_json_response(text: str) -> dict:
-    return json.loads(text)
+    try:
+        result = json.loads(text)
+    except (ValueError, TypeError) as exc:
+        raise InvalidAIResponse('Invalid JSON from provider') from exc
+    if not isinstance(result, dict):
+        raise InvalidAIResponse('Expected an evaluation object')
+    return result
+
+
+def _validate_story(result):
+    if any(not isinstance(result.get(key), str) for key in ('theme', 'characters', 'feedback', 'revised_story')):
+        raise InvalidAIResponse('Incomplete story evaluation')
+    scores = result.get('olq_scores')
+    keys = ('effective_intelligence', 'expression', 'social_adaptability', 'initiative')
+    if not isinstance(scores, dict) or any(type(scores.get(key)) not in (int, float) or not 0 <= scores[key] <= 100 for key in keys):
+        raise InvalidAIResponse('Invalid evaluation scores')
+    return result
 
 
 def run_story_evaluation(
@@ -78,7 +110,7 @@ def run_story_evaluation(
             if raw.startswith('json'):
                 raw = raw[4:]
             raw = raw.strip()
-        return _parse_json_response(raw)
+        return _validate_story(_parse_json_response(raw))
 
     user_content = f"Candidate's {test_label} Written Story:\n\n"
     if context:
@@ -94,7 +126,7 @@ def run_story_evaluation(
         response_format={'type': 'json_object'},
         temperature=0.7,
     )
-    return _parse_json_response(completion.choices[0].message.content)
+    return _validate_story(_parse_json_response(completion.choices[0].message.content))
 
 
 def run_batch_evaluation(client: Groq, *, test_label: str, system_prompt: str, items: list) -> dict:
@@ -119,4 +151,12 @@ def run_batch_evaluation(client: Groq, *, test_label: str, system_prompt: str, i
         response_format={'type': 'json_object'},
         temperature=0.6,
     )
-    return _parse_json_response(completion.choices[0].message.content)
+    result = _parse_json_response(completion.choices[0].message.content)
+    feedback = result.get('item_feedback')
+    if type(result.get('overall_score')) not in (int, float) or not 0 <= result['overall_score'] <= 100:
+        raise InvalidAIResponse('Invalid batch score')
+    if not isinstance(result.get('feedback'), str) or not isinstance(feedback, list) or len(feedback) != len(items):
+        raise InvalidAIResponse('Incomplete batch evaluation')
+    if any(not isinstance(row, dict) or any(not isinstance(row.get(key), str) for key in ('prompt', 'response', 'rating', 'comment')) for row in feedback):
+        raise InvalidAIResponse('Invalid item feedback')
+    return result

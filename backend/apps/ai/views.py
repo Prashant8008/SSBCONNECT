@@ -3,16 +3,49 @@ from rest_framework import permissions, status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError
+from rest_framework.throttling import UserRateThrottle
+import logging
 from decouple import config
 from groq import Groq
 
-from .services import run_batch_evaluation, run_story_evaluation
+from .services import run_batch_evaluation, run_story_evaluation, TEXT_MODEL
+
+
+class AIThrottle(UserRateThrottle):
+    rate = config('AI_RATE_LIMIT', default='30/hour')
+    scope = 'ai'
+
+
+class BoundedAIView(APIView):
+    throttle_classes = [AIThrottle]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if not hasattr(request.data, 'get'):
+            raise ValidationError('Provide an object with named fields.')
+        for field in ('story', 'context', 'transcript', 'message', 'module'):
+            value = request.data.get(field, '')
+            if not isinstance(value, str) or len(value) > 20000:
+                raise ValidationError({field: 'Provide text up to 20000 characters.'})
+        for field, limit in (('items', 60), ('history', 30)):
+            values = request.data.get(field, [])
+            if not isinstance(values, list) or len(values) > limit:
+                raise ValidationError({field: f'Provide at most {limit} items.'})
+            for value in values:
+                if not isinstance(value, dict) or any(not isinstance(item, (str, bool)) or (isinstance(item, str) and len(item) > 5000) for item in value.values()):
+                    raise ValidationError({field: 'Invalid item or text exceeds 5000 characters.'})
+
+
+def provider_error():
+    logging.getLogger(__name__).exception('AI provider request failed')
+    return Response({'detail': 'AI evaluation is temporarily unavailable. Please try again later.'}, status=503)
 
 GROQ_API_KEY = config('GROQ_API_KEY', default='')
 client = None
 if GROQ_API_KEY:
     try:
-        client = Groq(api_key=GROQ_API_KEY)
+        client = Groq(api_key=GROQ_API_KEY, timeout=25, max_retries=0)
     except Exception as e:
         print(f'Failed to initialize Groq client: {e}')
 
@@ -44,7 +77,7 @@ TEXT_JSON_FIELDS = (
 )
 
 
-class PPDTEvaluatorView(APIView):
+class PPDTEvaluatorView(BoundedAIView):
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
@@ -83,10 +116,10 @@ class PPDTEvaluatorView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         except Exception as e:
-            return Response({'detail': f'Groq API Error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return provider_error()
 
 
-class TATEvaluatorView(APIView):
+class TATEvaluatorView(BoundedAIView):
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
@@ -125,7 +158,7 @@ class TATEvaluatorView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         except Exception as e:
-            return Response({'detail': f'Groq API Error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return provider_error()
 
 
 WAT_JSON_FIELDS = (
@@ -147,7 +180,7 @@ SRT_JSON_FIELDS = (
 )
 
 
-class WATEvaluatorView(APIView):
+class WATEvaluatorView(BoundedAIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
@@ -167,10 +200,10 @@ class WATEvaluatorView(APIView):
             result = run_batch_evaluation(client, test_label='WAT', system_prompt=system, items=items)
             return Response(result, status=status.HTTP_200_OK)
         except Exception as e:
-            return Response({'detail': f'Groq API Error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return provider_error()
 
 
-class SRTEvaluatorView(APIView):
+class SRTEvaluatorView(BoundedAIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
@@ -190,10 +223,10 @@ class SRTEvaluatorView(APIView):
             result = run_batch_evaluation(client, test_label='SRT', system_prompt=system, items=items)
             return Response(result, status=status.HTTP_200_OK)
         except Exception as e:
-            return Response({'detail': f'Groq API Error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return provider_error()
 
 
-class InterviewCoachView(APIView):
+class InterviewCoachView(BoundedAIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
@@ -220,7 +253,7 @@ class InterviewCoachView(APIView):
 
         try:
             completion = client.chat.completions.create(
-                model='llama-3.3-70b-versatile',
+                model=TEXT_MODEL,
                 messages=[
                     {'role': 'system', 'content': system_prompt},
                     {'role': 'user', 'content': transcript},
@@ -232,10 +265,10 @@ class InterviewCoachView(APIView):
             result_json = json.loads(result_text)
             return Response(result_json, status=status.HTTP_200_OK)
         except Exception as e:
-            return Response({'detail': f'Groq API Error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return provider_error()
 
 
-class MentorChatView(APIView):
+class MentorChatView(BoundedAIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
@@ -294,7 +327,7 @@ class MentorChatView(APIView):
 
         try:
             completion = client.chat.completions.create(
-                model='llama-3.3-70b-versatile',
+                model=TEXT_MODEL,
                 messages=messages,
                 temperature=0.7,
                 max_tokens=800,
@@ -302,4 +335,4 @@ class MentorChatView(APIView):
             reply = completion.choices[0].message.content
             return Response({'reply': reply}, status=status.HTTP_200_OK)
         except Exception as e:
-            return Response({'detail': f'Groq API Error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return provider_error()
