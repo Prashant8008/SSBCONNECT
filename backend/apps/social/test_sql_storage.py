@@ -209,6 +209,17 @@ class FeedImportTests(TestCase):
         with self.assertRaisesMessage(CommandError, 'extra posts'):
             self.run_import('--verify-only')
 
+    def test_merge_imports_alongside_posts_made_after_the_move(self):
+        FeedPost.objects.create(author_id=99, author_username='new', body='Made on Supabase')
+        self.snapshot()
+        with self.assertRaisesMessage(CommandError, 'extra posts'):
+            self.run_import('--apply')
+        self.run_import('--merge', '--apply')
+        self.run_import('--merge', '--apply')  # repeat is harmless
+        self.assertIn('Verified', self.run_import('--merge', '--verify-only'))
+        self.assertEqual(FeedPost.objects.count(), 2)
+        self.assertEqual(FeedComment.objects.count(), 1)
+
     def test_duplicate_source_ids_roll_back(self):
         self.posts.append(dict(self.posts[0]))
         self.snapshot()

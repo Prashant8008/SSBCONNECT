@@ -64,17 +64,32 @@ in Supabase, so roll back early or copy those rows back by hand.
 
 ## Old MongoDB feed archive (optional)
 
-Feed data that only ever existed in the old MongoDB Atlas database can still be
-imported. These commands need `MONGO_URI`:
+Feed posts and comments that only ever existed in the old MongoDB Atlas database can
+be added on top of the copied data. The simplest way is in the container, which can
+reach both databases: set these Antideploy Secrets for one deploy (it can be the same
+deploy as the copy above, which runs first):
+
+| Secret | Value |
+|--------|-------|
+| `MONGO_URI` | the Atlas connection string |
+| `MONGO_DB_NAME` | `ssb_connect_feed` |
+| `SUPABASE_IMPORT_MONGO` | `true` |
+
+On start the container takes a read-only snapshot of MongoDB, adds its posts,
+comments, likes and bookmarks to Supabase in one transaction, and checks every row.
+It never overwrites a row; if anything conflicts, nothing is imported and the start
+stops. Running it again adds nothing. Afterwards remove all three secrets.
+
+By hand, with `MONGO_URI` set:
 
 ```bash
 python manage.py export_mongo_feed ../private-backups/feed-YYYYMMDD    # read-only snapshot
-python manage.py import_mongo_feed ../private-backups/feed-YYYYMMDD    # dry run
-python manage.py import_mongo_feed ../private-backups/feed-YYYYMMDD --apply
-python manage.py import_mongo_feed ../private-backups/feed-YYYYMMDD --verify-only
+python manage.py import_mongo_feed ../private-backups/feed-YYYYMMDD --merge            # dry run
+python manage.py import_mongo_feed ../private-backups/feed-YYYYMMDD --merge --apply
+python manage.py import_mongo_feed ../private-backups/feed-YYYYMMDD --merge --verify-only
 ```
 
-The import never overwrites a row that already exists with different content.
+`--merge` allows feed rows that are not in the snapshot, such as posts made after the move.
 
 ## Free-tier notes
 

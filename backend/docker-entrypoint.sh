@@ -14,4 +14,13 @@ if [ "${DJANGO_SETTINGS_MODULE:-}" = "config.settings.supabase" ] && [ "${SUPABA
         python manage.py copy_to_supabase
     fi
 fi
+if [ "${DJANGO_SETTINGS_MODULE:-}" = "config.settings.supabase" ] && [ "${SUPABASE_IMPORT_MONGO:-}" = "true" ]; then
+    # Adds posts and comments that only exist in the old MongoDB (MONGO_URI). Never
+    # overwrites a row; repeating it is harmless. Remove the secret once it has run.
+    snapshot="$(mktemp -d)/feed"
+    python manage.py export_mongo_feed "$snapshot"
+    python manage.py import_mongo_feed "$snapshot" --merge --apply
+    python manage.py import_mongo_feed "$snapshot" --merge --verify-only
+    rm -rf "$snapshot"
+fi
 exec daphne -b 0.0.0.0 -p "${PORT:-8080}" config.asgi:application

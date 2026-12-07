@@ -37,6 +37,7 @@ Set these in Antideploy, never in the repo:
 | `DATABASE_URL` | The pre-Supabase Postgres database. With Supabase settings it is only the copy source |
 | `SUPABASE_COPY_FROM_DATABASE_URL` | `true` for the deploy that moves data into Supabase; remove afterwards |
 | `SUPABASE_COPY_REPLACE` | `true` only to empty an old test copy in Supabase before copying |
+| `SUPABASE_IMPORT_MONGO`, `MONGO_URI`, `MONGO_DB_NAME` | Set for one deploy to add old MongoDB posts; remove afterwards |
 | `DATABASE_SSL_REQUIRE` | `false` only if your Postgres does not accept SSL (default `true`) |
 | `ALLOWED_HOSTS` | Optional. Defaults to `localhost,127.0.0.1,.antideploy.app,.fly.dev` |
 | `CSRF_TRUSTED_ORIGINS` | Optional extra origins. `https://ssbconnect.antideploy.app` is built in. |
