@@ -55,7 +55,7 @@ else:
             default=_database_url,
             conn_max_age=600,
             conn_health_checks=True,
-            ssl_require=True,
+            ssl_require=env_bool('DATABASE_SSL_REQUIRE', default=True),
         )
     }
     _db_host = (DATABASES['default'].get('HOST') or '').lower()
@@ -65,7 +65,12 @@ else:
             'postgres URL from Render env vars and use the linked database connection string.'
         )
 
-ALLOWED_HOSTS = list(config('ALLOWED_HOSTS', default='localhost,127.0.0.1,ssb-connect.onrender.com,ssb-connect-api.onrender.com', cast=Csv()))
+# Antideploy serves the app at <name>.antideploy.app and forwards to a *.fly.dev
+# machine, so both host names reach Django.
+ALLOWED_HOSTS = list(config('ALLOWED_HOSTS', default='localhost,127.0.0.1,.antideploy.app,.fly.dev', cast=Csv()))
+# Build absolute URLs (DRF links, password-reset emails) from the public host
+# the proxy forwarded, not the internal machine name.
+USE_X_FORWARDED_HOST = env_bool('USE_X_FORWARDED_HOST', default=False)
 _render_hostname = config('RENDER_EXTERNAL_HOSTNAME', default='')
 if _render_hostname:
     ALLOWED_HOSTS.append(_render_hostname)
@@ -75,20 +80,27 @@ if _railway_hostname:
 
 # CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = [
-    "https://ssb-connect.onrender.com",
+    'https://ssbconnect.antideploy.app',
 ]
 _csrf_origins = list(config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv()))
 if _csrf_origins:
     CSRF_TRUSTED_ORIGINS.extend(_csrf_origins)
 
-# Keep CORS in sync with frontend URLs (Vercel / Netlify set via CSRF_TRUSTED_ORIGINS on Render).
+# Frontend and API share one origin on Antideploy, so CORS only matters for
+# extra frontends listed in CORS_ALLOWED_ORIGINS / CSRF_TRUSTED_ORIGINS.
 _cors_origins = list(config('CORS_ALLOWED_ORIGINS', default='', cast=Csv()))
 CORS_ALLOWED_ORIGINS = list(dict.fromkeys(_cors_origins + CSRF_TRUSTED_ORIGINS))
 
-CHANNEL_LAYER_BACKEND = config('CHANNEL_LAYER_BACKEND', default='channels_redis.core.RedisChannelLayer')
+# Redis when REDIS_URL is set; otherwise in-memory, which works for a single
+# container (Antideploy runs one) but not across several replicas.
+_redis_url = config('REDIS_URL', default='')
+CHANNEL_LAYER_BACKEND = config(
+    'CHANNEL_LAYER_BACKEND',
+    default='channels_redis.core.RedisChannelLayer' if _redis_url else 'channels.layers.InMemoryChannelLayer',
+)
 CHANNEL_LAYERS = {'default': {'BACKEND': CHANNEL_LAYER_BACKEND}}
 if CHANNEL_LAYER_BACKEND == 'channels_redis.core.RedisChannelLayer':
-    CHANNEL_LAYERS['default']['CONFIG'] = {'hosts': [config('REDIS_URL', default='redis://127.0.0.1:6379/0')]}
+    CHANNEL_LAYERS['default']['CONFIG'] = {'hosts': [_redis_url or 'redis://127.0.0.1:6379/0']}
 
 SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', default=True)
 SESSION_COOKIE_SECURE = env_bool('SESSION_COOKIE_SECURE', default=True)

@@ -42,3 +42,4 @@ Thumbs.db
 
 # Portable Node.js (large binary — use system Node instead)
 node_portable/
+backend/frontend_dist/
