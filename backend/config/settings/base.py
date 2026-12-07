@@ -158,6 +158,14 @@ STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static'] if (BASE_DIR / 'static').exists() else []
 
+# Built React app (Vite `dist/`). When it exists, Django serves it: hashed assets
+# through WhiteNoise at the site root, and index.html for every client route.
+SPA_DIST_DIR = Path(config('SPA_DIST_DIR', default=str(BASE_DIR / 'frontend_dist')))
+SERVE_SPA = (SPA_DIST_DIR / 'index.html').is_file()
+if SERVE_SPA:
+    WHITENOISE_ROOT = SPA_DIST_DIR
+    WHITENOISE_IMMUTABLE_FILE_TEST = r'^/?assets/'
+
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 

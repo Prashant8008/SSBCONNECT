@@ -5,7 +5,8 @@
 import axios from 'axios';
 import { refreshSession } from './session';
 
-const PRODUCTION_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://ssb-connect-api.onrender.com/api';
+// Production default: the API is served from the same origin as the app (Antideploy).
+const PRODUCTION_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
 const isUsableApiEnv = (value: unknown): value is string => {
   if (typeof value !== 'string' || !value.trim()) return false;
