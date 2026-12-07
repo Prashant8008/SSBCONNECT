@@ -4,9 +4,16 @@ import json
 from pathlib import Path
 
 from bson import json_util
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from apps.social.mongo_db import get_db
+
+def get_db():
+    """Read-only handle on the legacy feed database named by MONGO_URI."""
+    from pymongo import MongoClient
+    if not settings.MONGO_URI:
+        raise CommandError('Set MONGO_URI to the legacy MongoDB connection string.')
+    return MongoClient(settings.MONGO_URI, serverSelectionTimeoutMS=10000)[settings.MONGO_DB_NAME]
 
 
 class Command(BaseCommand):

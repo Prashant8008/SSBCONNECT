@@ -6,6 +6,7 @@ from .models import Profile
 
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL)
-def create_profile(sender, instance, created, **kwargs):
-    if created:
+def create_profile(sender, instance, created, raw=False, **kwargs):
+    # Fixture loads (raw) bring their own Profile rows with the user's data.
+    if created and not raw:
         Profile.objects.get_or_create(user=instance)

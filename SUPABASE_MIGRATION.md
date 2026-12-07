@@ -1,81 +1,83 @@
-# MongoDB and Django database migration to Supabase
+# Moving SSB Connect's data to Supabase
 
-The application now stores feed posts, comments, likes, and bookmarks in Django SQL
-tables. Production uses Supabase as PostgreSQL through the server-side database URI;
-the browser never receives database credentials.
+SSB Connect stores everything (accounts, groups, events, feed posts, comments, likes,
+bookmarks, chat) in Django SQL tables. MongoDB is no longer used by the app.
 
-## Credentials
+In production the database is Supabase PostgreSQL, reached server-side through the
+Session pooler. The browser never receives database credentials, and the tables live
+in a private `ssb_connect` schema that the Supabase Data API does not expose.
 
-In `backend/.env`, set the **Session pooler** connection string from Supabase
-Dashboard → Connect:
+## One-time move from the current database
 
-```env
-SUPABASE_DATABASE_URL=postgresql://postgres.PROJECT_REF:PASSWORD@REGION.pooler.supabase.com:5432/postgres
+Before the move the live app uses the Postgres database in `DATABASE_URL`. The
+container copies it into Supabase on its first start with the Supabase settings,
+then serves from Supabase. The old database is only read, never changed.
+
+1. **Supabase project.** In Supabase, open your project, then **Connect → Session
+   pooler**, and copy the connection string (port 5432) with your database password
+   filled in.
+2. **Antideploy Secrets.** Keep `DATABASE_URL` as it is (that is the copy source) and add:
+
+   | Secret | Value |
+   |--------|-------|
+   | `SUPABASE_DATABASE_URL` | the Session pooler string from step 1 |
+   | `DJANGO_SETTINGS_MODULE` | `config.settings.supabase` |
+   | `SUPABASE_COPY_FROM_DATABASE_URL` | `true` |
+   | `SUPABASE_COPY_REPLACE` | `true` **only** if the Supabase project already holds an old test copy you want thrown away |
+
+3. **Deploy** at a quiet time. On start the container:
+   - creates the private `ssb_connect` schema and runs migrations on Supabase;
+   - runs `python manage.py copy_to_supabase`: copies every app table in one
+     transaction, keeps all ids and timestamps, resets id sequences, checks that
+     every table has the same row count as the source, and records that the copy
+     is done. A failed check rolls everything back and stops the start, so the
+     previous version keeps serving.
+   - If Supabase already has app data and `SUPABASE_COPY_REPLACE` is not `true`,
+     nothing is copied and the start stops with a message listing what is there.
+4. **Check** the live app: `/api/health/` returns ok, and the feed and events show
+   the same counts as before (for example `/api/posts/` `count`).
+5. **Clean up** Antideploy Secrets: remove `SUPABASE_COPY_FROM_DATABASE_URL` and
+   `SUPABASE_COPY_REPLACE`. Later starts skip the copy anyway, because it is recorded
+   in Supabase. Keep the old database for a rollback window, then remove
+   `DATABASE_URL` and any `MONGO_URI` / `MONGO_DB_NAME` secrets.
+
+Writes made on the old version between the copy and the switch-over are not carried
+over, which is why step 3 should be done at a quiet time.
+
+### Running the copy by hand
+
+From `backend/` with both URLs set:
+
+```bash
+export DJANGO_SETTINGS_MODULE=config.settings.supabase
+python manage.py prepare_supabase_schema
+python manage.py migrate --noinput
+python manage.py copy_to_supabase --dry-run   # copy, verify, roll back
+python manage.py copy_to_supabase             # add --replace to empty Supabase first
 ```
-
-Keep `MONGO_URI` and `MONGO_DB_NAME` until the migration and rollback window finish.
-Do not commit `.env`, database exports, passwords, anon keys, or service-role keys.
-
-## Migration sequence
-
-Run commands from `backend/` with the virtual-environment Python executable.
-
-1. Back up the current Django SQL database using the provider's native snapshot or
-   `pg_dump`. Back up media separately.
-2. Put the API in maintenance mode so no SQL or Mongo writes occur during the final
-   snapshots.
-3. Export MongoDB into a new private directory:
-
-   ```powershell
-   python manage.py export_mongo_feed ..\private-backups\feed-YYYYMMDD
-   ```
-
-4. Export the current Django relational data from the current `DATABASE_URL`:
-
-   ```powershell
-   python manage.py dumpdata --natural-foreign --natural-primary --exclude contenttypes --exclude auth.permission --indent 2 --output ..\private-backups\django-YYYYMMDD.json
-   ```
-
-5. Prepare and migrate the empty Supabase target:
-
-   ```powershell
-   $env:DJANGO_SETTINGS_MODULE='config.settings.supabase'
-   python manage.py prepare_supabase_schema
-   python manage.py migrate --noinput
-   ```
-
-6. Import relational rows first so account and group IDs remain available:
-
-   ```powershell
-   python manage.py loaddata ..\private-backups\django-YYYYMMDD.json
-   ```
-
-7. Validate the Mongo snapshot and mappings without retaining any writes:
-
-   ```powershell
-   python manage.py import_mongo_feed ..\private-backups\feed-YYYYMMDD
-   ```
-
-8. Apply it, then run a separate verification pass:
-
-   ```powershell
-   python manage.py import_mongo_feed ..\private-backups\feed-YYYYMMDD --apply
-   python manage.py import_mongo_feed ..\private-backups\feed-YYYYMMDD --verify-only
-   python manage.py check --deploy
-   ```
-
-9. Point the backend deployment at `config.settings.supabase` and set
-   `SUPABASE_DATABASE_URL`. Keep the old databases read-only during the rollback
-   window. Verify registration/login, feed pagination, private groups, comments,
-   likes, bookmarks, reports, chat, events, and fitness before ending maintenance.
 
 ## Rollback
 
-If validation fails, stop the new backend and restore the prior deployment settings.
-Re-enable the old SQL and Mongo sources before accepting writes. Never merge writes
-from both systems manually; take a new maintenance snapshot and repeat the migration.
+Set `DJANGO_SETTINGS_MODULE` back to `config.settings.production` and redeploy: the
+app returns to `DATABASE_URL`. Anything written on Supabase after the move stays only
+in Supabase, so roll back early or copy those rows back by hand.
 
-## Free-tier operations
+## Old MongoDB feed archive (optional)
 
-Keep media outside PostgreSQL, monitor database size, and export backups regularly.
-Supabase Free has no automatic backups and becomes read-only at its database quota.
+Feed data that only ever existed in the old MongoDB Atlas database can still be
+imported. These commands need `MONGO_URI`:
+
+```bash
+python manage.py export_mongo_feed ../private-backups/feed-YYYYMMDD    # read-only snapshot
+python manage.py import_mongo_feed ../private-backups/feed-YYYYMMDD    # dry run
+python manage.py import_mongo_feed ../private-backups/feed-YYYYMMDD --apply
+python manage.py import_mongo_feed ../private-backups/feed-YYYYMMDD --verify-only
+```
+
+The import never overwrites a row that already exists with different content.
+
+## Free-tier notes
+
+Keep media outside PostgreSQL (Cloudinary), watch the database size, and export
+backups regularly. Supabase Free has no automatic backups and becomes read-only when
+the database reaches its quota.

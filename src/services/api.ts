@@ -95,7 +95,7 @@ api.interceptors.response.use(
   }
 );
 
-// ── Feed / Posts (MongoDB) ──────────────────────────────────────────────────
+// ── Feed / Posts ──────────────────────────────────────────────────
 export const FeedService = {
   getPosts: (page = 1, options?: { postType?: string; feed?: 'all' | 'friends' }) =>
     api.get('/posts/', {

@@ -11,7 +11,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import OperationalError, transaction
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from rest_framework.test import APITestCase
 
 from apps.groups.models import GroupMember, StudyGroup
@@ -19,7 +19,6 @@ from . import storage
 from .models import FeedBookmark, FeedComment, FeedLike, FeedPost
 
 
-@override_settings(SOCIAL_STORAGE_BACKEND='sql')
 class SQLFeedTests(APITestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user(
@@ -35,35 +34,34 @@ class SQLFeedTests(APITestCase):
         self.assertEqual(response.status_code, 201, response.data)
         return response.data['id']
 
-    def test_complete_social_journey_uses_sql_without_mongo(self):
-        with patch('apps.social.mongo_db.get_client', side_effect=AssertionError('Mongo used')):
-            pk = self.create_post()
-            self.assertEqual(len(pk), 24)
-            self.assertTrue(FeedPost.objects.filter(pk=pk).exists())
-            self.assertEqual(self.client.post(f'/api/posts/{pk}/like/').data,
-                             {'liked': True, 'likes_count': 1})
-            self.assertEqual(self.client.post(f'/api/posts/{pk}/save/').data, {'saved': True})
-            response = self.client.post('/api/comments/', {'post_id': pk, 'body': 'Reply'})
-            self.assertEqual(response.status_code, 201)
-            comment_id = response.data['id']
-            detail = self.client.get(f'/api/posts/{pk}/').data
-            self.assertEqual(detail['comments_count'], 1)
-            self.assertTrue(detail['is_saved'])
-            self.assertTrue(detail['is_liked'])
-            self.assertNotIn('saved_by', detail)
-            self.assertNotIn('likes', detail)
-            self.assertEqual(self.client.patch(f'/api/posts/{pk}/', {'body': 'Updated'}).status_code, 200)
-            self.client.force_authenticate(self.other)
-            self.assertFalse(self.client.get(f'/api/posts/{pk}/').data['is_saved'])
-            self.assertEqual(self.client.patch(f'/api/posts/{pk}/', {'body': 'Stolen'}).status_code, 403)
-            self.assertEqual(self.client.delete(f'/api/comments/{comment_id}/').status_code, 403)
-            self.client.force_authenticate(self.owner)
-            self.assertEqual(self.client.delete(f'/api/comments/{comment_id}/').status_code, 204)
-            self.assertEqual(self.client.get(f'/api/posts/{pk}/').data['comments_count'], 0)
-            self.assertEqual(self.client.delete(f'/api/posts/{pk}/').status_code, 204)
-            self.assertFalse(FeedPost.objects.exists())
-            self.assertFalse(FeedLike.objects.exists())
-            self.assertFalse(FeedBookmark.objects.exists())
+    def test_complete_social_journey_uses_sql(self):
+        pk = self.create_post()
+        self.assertEqual(len(pk), 24)
+        self.assertTrue(FeedPost.objects.filter(pk=pk).exists())
+        self.assertEqual(self.client.post(f'/api/posts/{pk}/like/').data,
+                         {'liked': True, 'likes_count': 1})
+        self.assertEqual(self.client.post(f'/api/posts/{pk}/save/').data, {'saved': True})
+        response = self.client.post('/api/comments/', {'post_id': pk, 'body': 'Reply'})
+        self.assertEqual(response.status_code, 201)
+        comment_id = response.data['id']
+        detail = self.client.get(f'/api/posts/{pk}/').data
+        self.assertEqual(detail['comments_count'], 1)
+        self.assertTrue(detail['is_saved'])
+        self.assertTrue(detail['is_liked'])
+        self.assertNotIn('saved_by', detail)
+        self.assertNotIn('likes', detail)
+        self.assertEqual(self.client.patch(f'/api/posts/{pk}/', {'body': 'Updated'}).status_code, 200)
+        self.client.force_authenticate(self.other)
+        self.assertFalse(self.client.get(f'/api/posts/{pk}/').data['is_saved'])
+        self.assertEqual(self.client.patch(f'/api/posts/{pk}/', {'body': 'Stolen'}).status_code, 403)
+        self.assertEqual(self.client.delete(f'/api/comments/{comment_id}/').status_code, 403)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.delete(f'/api/comments/{comment_id}/').status_code, 204)
+        self.assertEqual(self.client.get(f'/api/posts/{pk}/').data['comments_count'], 0)
+        self.assertEqual(self.client.delete(f'/api/posts/{pk}/').status_code, 204)
+        self.assertFalse(FeedPost.objects.exists())
+        self.assertFalse(FeedLike.objects.exists())
+        self.assertFalse(FeedBookmark.objects.exists())
 
     def test_private_group_access_and_deleted_group_visibility(self):
         group = StudyGroup.objects.create(name='Private SQL', slug='private-sql', created_by=self.owner, is_private=True)
@@ -176,8 +174,7 @@ class FeedImportTests(TestCase):
         self.assertEqual(post.group_id, 3)
         self.assertEqual(FeedLike.objects.count(), 2)
         self.assertEqual(FeedComment.objects.get().pk, str(self.comment_id))
-        with override_settings(SOCIAL_STORAGE_BACKEND='sql'):
-            self.assertEqual(storage.get_post(post.pk)['comments_count'], 1)
+        self.assertEqual(storage.get_post(post.pk)['comments_count'], 1)
 
     def test_checksum_mismatch_prevents_import(self):
         self.snapshot()

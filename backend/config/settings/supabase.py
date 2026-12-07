@@ -7,6 +7,9 @@ from django.core.exceptions import ImproperlyConfigured
 # Set DATABASE_URL before importing production settings. Only this explicit
 # settings module opts into the new database, preserving source export commands.
 _target = config('SUPABASE_DATABASE_URL', default='')
+# The pre-Supabase database stays readable as the `source` alias for the one-time
+# copy (manage.py copy_to_supabase). The app itself only uses `default`.
+_source = config('DATABASE_URL', default='')
 if not _target:
     raise ImproperlyConfigured('Set SUPABASE_DATABASE_URL to the Supabase PostgreSQL connection string.')
 os.environ['DATABASE_URL'] = _target
@@ -22,4 +25,10 @@ DATABASES['default'].setdefault('OPTIONS', {})['connect_timeout'] = 10
 # Create this schema once before running migrate (see SUPABASE_MIGRATION.md).
 DATABASES['default']['OPTIONS']['options'] = '-c search_path=ssb_connect'
 DATABASES['default']['OPTIONS']['prepare_threshold'] = None
-SOCIAL_STORAGE_BACKEND = 'sql'
+
+if _source and _source != _target:
+    import dj_database_url
+
+    DATABASES['source'] = dj_database_url.parse(
+        _source, conn_max_age=0, ssl_require=env_bool('DATABASE_SSL_REQUIRE', default=True),
+    )
