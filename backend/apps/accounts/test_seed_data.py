@@ -26,7 +26,11 @@ class SeedDemoDataTests(TestCase):
         self.assertEqual(get_user_model().objects.count(), 6)
         self.assertEqual(FeedPost.objects.count(), posts)
 
-    def test_leaves_a_site_with_real_users_alone(self):
-        get_user_model().objects.create_user(username='real', email='real@example.com', password='x')
-        self.assertIn('not adding', self.seed())
-        self.assertFalse(FeedPost.objects.exists())
+    def test_real_signups_do_not_block_demo_data(self):
+        User = get_user_model()
+        User.objects.create_user(username='real', email='real@example.com', password='x')
+        self.seed()
+        self.assertEqual(User.objects.filter(email__endswith='@ssbseed.test').count(), 6)
+        self.assertTrue(FeedPost.objects.exists())
+        real = User.objects.get(username='real')
+        self.assertTrue(real.has_usable_password())

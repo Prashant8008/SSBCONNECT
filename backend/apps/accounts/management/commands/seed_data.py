@@ -364,7 +364,10 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--users", type=int, default=25, help="Number of users to create (default: 25)")
         parser.add_argument("--clear", action="store_true", help="Delete all seeded data before seeding")
-        parser.add_argument("--if-empty", action="store_true", help="Do nothing if any user already exists")
+        parser.add_argument(
+            "--if-empty", action="store_true",
+            help="Do nothing if demo users already exist (real sign-ups do not block seeding)",
+        )
         parser.add_argument(
             "--no-login", action="store_true",
             help="Give demo users no usable password (for a public site: the default one is in this repo)",
@@ -374,8 +377,8 @@ class Command(BaseCommand):
         n_users = options["users"]
         clear = options["clear"]
         self.no_login = options["no_login"]
-        if options["if_empty"] and User.objects.exists():
-            self.stdout.write("Users already exist; not adding demo data.")
+        if options["if_empty"] and User.objects.filter(email__endswith="@ssbseed.test").exists():
+            self.stdout.write("Demo users already exist; not adding demo data again.")
             return
 
         if clear:
