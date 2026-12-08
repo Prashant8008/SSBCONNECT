@@ -23,4 +23,8 @@ if [ "${DJANGO_SETTINGS_MODULE:-}" = "config.settings.supabase" ] && [ "${SUPABA
     python manage.py import_mongo_feed "$snapshot" --merge --verify-only
     rm -rf "$snapshot"
 fi
+if [ "${SEED_DEMO_DATA:-}" = "true" ]; then
+    # Demo users, groups, events and posts, only into a database with no users yet.
+    python manage.py seed_data --if-empty --no-login
+fi
 exec daphne -b 0.0.0.0 -p "${PORT:-8080}" config.asgi:application
