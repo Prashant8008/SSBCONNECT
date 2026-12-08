@@ -16,7 +16,8 @@ The frontend is built with `VITE_API_BASE_URL=/api`, so the app always calls the
 same origin. There is no CORS setup and no backend URL to keep in sync.
 
 The container listens on `$PORT` (default `8080`). On start it runs migrations
-(and `prepare_supabase_schema` when `DJANGO_SETTINGS_MODULE=config.settings.supabase`).
+(and `prepare_supabase_schema` when `DJANGO_SETTINGS_MODULE=config.settings.supabase`;
+with `SUPABASE_COPY_FROM_DATABASE_URL=true` it also runs the one-time copy into Supabase).
 
 ## App settings
 
@@ -32,10 +33,14 @@ Set these in Antideploy, never in the repo:
 |----------|-------|
 | `SECRET_KEY` | Long random string |
 | `DJANGO_SETTINGS_MODULE` | `config.settings.supabase` to use Supabase, or leave unset (`config.settings.production`) to use `DATABASE_URL` |
-| `SUPABASE_DATABASE_URL` | Supabase session-pooler URL (Supabase only) |
-| `DATABASE_URL` | Set automatically if you add an Antideploy Postgres database |
+| `SUPABASE_DATABASE_URL` | Supabase Session pooler URL (Supabase only) |
+| `DATABASE_URL` | The pre-Supabase Postgres database. With Supabase settings it is only the copy source |
+| `SUPABASE_COPY_FROM_DATABASE_URL` | `true` for the deploy that moves data into Supabase; remove afterwards |
+| `SEED_DEMO_DATA` | `true` to fill an empty database (no users yet) with demo users, groups, events and posts. Demo users cannot log in |
+| `SUPABASE_COPY_SOURCE_URL` | Old database to copy from, when `DATABASE_URL` already points at Supabase; remove afterwards |
+| `SUPABASE_COPY_REPLACE` | `true` only to empty an old test copy in Supabase before copying |
+| `SUPABASE_IMPORT_MONGO`, `MONGO_URI`, `MONGO_DB_NAME` | Set for one deploy to add old MongoDB posts; remove afterwards |
 | `DATABASE_SSL_REQUIRE` | `false` only if your Postgres does not accept SSL (default `true`) |
-| `SOCIAL_STORAGE_BACKEND` | `sql` (default). MongoDB is only the legacy migration source. |
 | `ALLOWED_HOSTS` | Optional. Defaults to `localhost,127.0.0.1,.antideploy.app,.fly.dev` |
 | `CSRF_TRUSTED_ORIGINS` | Optional extra origins. `https://ssbconnect.antideploy.app` is built in. |
 | `USE_X_FORWARDED_HOST` | `true` to build absolute URLs (API links, reset emails) from the public host instead of the internal `*.fly.dev` name |
@@ -61,5 +66,5 @@ docker run --rm -p 8080:8080 \
 
 ## Database
 
-Feed data lives in Django SQL tables. See [SUPABASE_MIGRATION.md](SUPABASE_MIGRATION.md) for the
-one-time MongoDB to Supabase move.
+All data, feed included, lives in Django SQL tables on Supabase PostgreSQL. See
+[SUPABASE_MIGRATION.md](SUPABASE_MIGRATION.md) for the one-time move into Supabase.

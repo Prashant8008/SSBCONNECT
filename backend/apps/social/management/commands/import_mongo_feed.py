@@ -18,6 +18,10 @@ class Command(BaseCommand):
         mode = parser.add_mutually_exclusive_group()
         mode.add_argument('--apply', action='store_true')
         mode.add_argument('--verify-only', action='store_true')
+        parser.add_argument(
+            '--merge', action='store_true',
+            help='Allow feed rows that are not in the snapshot (posts made after the move).',
+        )
 
     def handle(self, *args, **options):
         try:
@@ -54,7 +58,7 @@ class Command(BaseCommand):
                             raise CommandError(f'Duplicate {name} ID in source snapshot.')
                         seen.add(pk)
                         handler(doc, options['verify_only'])
-                if model.objects.count() != len(seen):
+                if not options['merge'] and model.objects.count() != len(seen):
                     raise CommandError(f'Target has extra {name}; use an empty target or the same unmodified import.')
 
             # Missing parents are historical deletions and retain their IDs.

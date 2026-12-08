@@ -364,10 +364,19 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--users", type=int, default=25, help="Number of users to create (default: 25)")
         parser.add_argument("--clear", action="store_true", help="Delete all seeded data before seeding")
+        parser.add_argument("--if-empty", action="store_true", help="Do nothing if any user already exists")
+        parser.add_argument(
+            "--no-login", action="store_true",
+            help="Give demo users no usable password (for a public site: the default one is in this repo)",
+        )
 
     def handle(self, *args, **options):
         n_users = options["users"]
         clear = options["clear"]
+        self.no_login = options["no_login"]
+        if options["if_empty"] and User.objects.exists():
+            self.stdout.write("Users already exist; not adding demo data.")
+            return
 
         if clear:
             self.stdout.write(self.style.WARNING("🗑  Clearing seeded data..."))
@@ -433,7 +442,7 @@ class Command(BaseCommand):
                 user = User.objects.create_user(
                     username=username,
                     email=email,
-                    password="SSBseed@2024!",
+                    password=None if self.no_login else "SSBseed@2024!",
                     first_name=first,
                     last_name=last,
                     is_email_verified=True,

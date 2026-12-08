@@ -246,10 +246,8 @@ CHANNEL_LAYERS = {'default': {'BACKEND': CHANNEL_LAYER_BACKEND}}
 if CHANNEL_LAYER_BACKEND == 'channels_redis.core.RedisChannelLayer':
     CHANNEL_LAYERS['default']['CONFIG'] = {'hosts': [config('REDIS_URL', default='redis://127.0.0.1:6379/0')]}
 
-# MongoDB (for post/comment/like feed data)
-SOCIAL_STORAGE_BACKEND = config('SOCIAL_STORAGE_BACKEND', default='sql')
-# Retained only for the legacy adapter and read-only migration source.
-MONGO_URI = config('MONGO_URI', default='mongodb://localhost:27017')
+# Legacy MongoDB feed archive: read only by export_mongo_feed, never by the app.
+MONGO_URI = config('MONGO_URI', default='')
 MONGO_DB_NAME = config('MONGO_DB_NAME', default='ssb_connect_feed')
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

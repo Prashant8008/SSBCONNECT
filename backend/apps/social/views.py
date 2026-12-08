@@ -1,8 +1,7 @@
 """
-Social API views backed by the configured social storage adapter.
+Social API views backed by Django SQL feed storage.
 Report stays in PostgreSQL for admin/moderation tools.
 """
-from pymongo.errors import PyMongoError
 from django.db import DatabaseError
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
@@ -28,7 +27,7 @@ class SocialViewSet(viewsets.ViewSet):
     """Translate storage outages at the HTTP boundary, never into success data."""
 
     def handle_exception(self, exc):
-        if isinstance(exc, (PyMongoError, DatabaseError)):
+        if isinstance(exc, DatabaseError):
             detail = (
                 'Content is temporarily unavailable. Please try again.'
                 if self.request.method in permissions.SAFE_METHODS else
@@ -95,7 +94,7 @@ class PostViewSet(SocialViewSet):
                 author_ids=author_ids,
                 visible_group_ids=allowed_groups,
             )
-        except (PyMongoError, DatabaseError) as exc:
+        except DatabaseError as exc:
             return self.handle_exception(exc)
 
         payload = {"count": total, "results": PostSerializer(posts, many=True, context={'request': request}).data}
