@@ -20,6 +20,7 @@ then serves from Supabase. The old database is only read, never changed.
 
    | Secret | Value |
    |--------|-------|
+   | `SUPABASE_COPY_SOURCE_URL` | only if `DATABASE_URL` already points at the new Supabase: the old database's URL. Tables are read from its `ssb_connect` schema if present, else `public` |
    | `SUPABASE_DATABASE_URL` | the Session pooler string from step 1 |
    | `DJANGO_SETTINGS_MODULE` | `config.settings.supabase` |
    | `SUPABASE_COPY_FROM_DATABASE_URL` | `true` |

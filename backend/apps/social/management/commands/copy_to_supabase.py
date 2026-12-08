@@ -51,11 +51,11 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         if SOURCE not in connections.databases:
-            raise CommandError('No source database: set DATABASE_URL to the database the app used before Supabase.')
+            raise CommandError('No source database: set SUPABASE_COPY_SOURCE_URL (or DATABASE_URL) to the old database.')
         target = connections[DEFAULT_DB_ALIAS]
         if connections[SOURCE].settings_dict['NAME'] == target.settings_dict['NAME'] and \
                 connections[SOURCE].settings_dict.get('HOST') == target.settings_dict.get('HOST'):
-            raise CommandError('DATABASE_URL and SUPABASE_DATABASE_URL point to the same database.')
+            raise CommandError('The source and SUPABASE_DATABASE_URL point to the same database.')
 
         self.ensure_marker_table()
         done = self.marker()
