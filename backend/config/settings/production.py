@@ -74,6 +74,11 @@ USE_X_FORWARDED_HOST = env_bool('USE_X_FORWARDED_HOST', default=False)
 _render_hostname = config('RENDER_EXTERNAL_HOSTNAME', default='')
 if _render_hostname:
     ALLOWED_HOSTS.append(_render_hostname)
+# Antideploy runs on Fly.io machines, which set FLY_APP_NAME. Requests arrive
+# with Host <app>.fly.dev, so allow it even when ALLOWED_HOSTS is set by hand.
+_fly_app_name = os.environ.get('FLY_APP_NAME', '')
+if _fly_app_name:
+    ALLOWED_HOSTS.append(f'{_fly_app_name}.fly.dev')
 _railway_hostname = config('RAILWAY_PUBLIC_DOMAIN', default='')
 if _railway_hostname:
     ALLOWED_HOSTS.append(_railway_hostname)
