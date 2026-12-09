@@ -139,6 +139,10 @@ export function useRunTracker() {
   const [history, setHistory] = useState<SavedRun[]>([]);
 
   const [historyLoading, setHistoryLoading] = useState(true);
+  // Latest GPS reading, kept even when it is too inaccurate to count toward
+  // the route, so the map can show where the runner is and the page can say
+  // that it is still waiting for a usable signal.
+  const [currentFix, setCurrentFix] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
 
 
 
@@ -151,6 +155,9 @@ export function useRunTracker() {
   const pausedElapsedRef = useRef(0);
 
   const pointsRef = useRef<TrackPoint[]>([]);
+  // The next accepted point starts a new segment (after a resume), so the
+  // distance covered while paused is not counted.
+  const newSegmentRef = useRef(false);
 
 
 
@@ -232,11 +239,29 @@ export function useRunTracker() {
 
   const addPoint = useCallback((lat: number, lng: number, accuracy: number, geoHeading: number | null) => {
 
+    setCurrentFix({ lat, lng, accuracy });
+
     if (accuracy > MAX_ACCURACY_M) return;
 
 
 
     const pt: TrackPoint = { lat, lng, timestamp: Date.now(), accuracy };
+
+    if (newSegmentRef.current && pointsRef.current.length > 0) {
+
+      pt.segmentStart = true;
+
+      newSegmentRef.current = false;
+
+      const next = [...pointsRef.current, pt];
+
+      pointsRef.current = next;
+
+      setPoints(next);
+
+      return;
+
+    }
 
     const prev = pointsRef.current;
 
@@ -374,6 +399,10 @@ export function useRunTracker() {
 
     setDirection('N');
 
+    setCurrentFix(null);
+
+    newSegmentRef.current = false;
+
     setStatus('running');
 
     startTimer();
@@ -390,15 +419,21 @@ export function useRunTracker() {
 
     stopTimer();
 
-    pausedElapsedRef.current = elapsedSec;
+    const exact = pausedElapsedRef.current + Math.floor((Date.now() - startTimeRef.current) / 1000);
+
+    pausedElapsedRef.current = exact;
+
+    setElapsedSec(exact);
 
     setStatus('paused');
 
-  }, [stopWatch, stopTimer, elapsedSec]);
+  }, [stopWatch, stopTimer]);
 
 
 
   const resumeRun = useCallback(() => {
+
+    newSegmentRef.current = true;
 
     setStatus('running');
 
@@ -512,6 +547,10 @@ export function useRunTracker() {
 
     pausedElapsedRef.current = 0;
 
+    setCurrentFix(null);
+
+    newSegmentRef.current = false;
+
     setStatus('idle');
 
     setError(null);
@@ -553,6 +592,12 @@ export function useRunTracker() {
     targetKm: SSB_RUN_TARGET_KM,
 
     error,
+
+    currentFix,
+
+    waitingForGps: status === 'running' && points.length === 0,
+
+    maxAccuracyM: MAX_ACCURACY_M,
 
     history,
 

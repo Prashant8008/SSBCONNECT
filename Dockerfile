@@ -11,6 +11,12 @@ COPY public ./public
 COPY src ./src
 # Same-origin API: the browser calls /api on whatever host serves the page.
 ENV VITE_API_BASE_URL=/api
+# Optional basemap override (raster XYZ URL + attribution). Empty = keyless
+# OpenFreeMap vector tiles. See src/lib/mapTiles.ts.
+ARG VITE_MAP_TILE_URL=
+ARG VITE_MAP_TILE_ATTRIBUTION=
+ENV VITE_MAP_TILE_URL=$VITE_MAP_TILE_URL \
+    VITE_MAP_TILE_ATTRIBUTION=$VITE_MAP_TILE_ATTRIBUTION
 RUN npm run build
 
 FROM python:3.12-slim-bookworm
