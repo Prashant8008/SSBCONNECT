@@ -133,9 +133,11 @@ const RunSession = ({
   const finished = tracker.status === 'finished';
 
   return (
-    <div className="fixed inset-0 top-16 z-30 flex flex-col bg-primary md:relative md:top-0 md:min-h-[calc(100vh-4rem)]">
+    // Phones: fill the space between the top bar (h-14) and the bottom nav
+    // (h-16), so Pause/Stop are never hidden behind the nav.
+    <div className="fixed inset-x-0 top-14 bottom-16 z-30 flex flex-col bg-primary md:relative md:inset-auto md:min-h-[calc(100vh-4rem)]">
       {/* Map */}
-      <div className="flex-1 relative min-h-[50vh]">
+      <div className="flex-1 relative min-h-0 md:min-h-[50vh]">
         {tracker.error ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface-container-low p-6 text-center">
             <AlertCircle className="text-red-500 mb-3" size={40} />
