@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import { MapContainer, Marker, Popup, useMap } from 'react-leaflet';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
 import { DEFAULT_MAP_CENTER, getProfileCoords } from '../../lib/cityCoords';
 import { MapInvalidateSize } from './MapInvalidateSize';
+import { BaseMapLayer } from './BaseMapLayer';
 
 import 'leaflet/dist/leaflet.css';
 
@@ -145,10 +146,7 @@ const DiscoverMap: React.FC<DiscoverMapProps> = ({
       scrollWheelZoom
     >
       <MapInvalidateSize />
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
+      <BaseMapLayer />
 
       {selectedUserId ? (
         <FlyToSelected coords={selectedCoords} />

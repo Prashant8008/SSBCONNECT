@@ -1,19 +1,23 @@
 import React, { useEffect, useMemo } from 'react';
-import { MapContainer, TileLayer, Polyline, Marker, Tooltip, useMap } from 'react-leaflet';
+import { MapContainer, Polyline, Marker, Tooltip, Circle, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import {
   TrackPoint,
   formatDistance,
   getDistanceMarkers,
+  splitSegments,
   SSB_RUN_TARGET_KM,
 } from '../../lib/geo';
 import { DEFAULT_MAP_CENTER } from '../../lib/cityCoords';
 import { MapInvalidateSize } from '../map/MapInvalidateSize';
+import { BaseMapLayer } from '../map/BaseMapLayer';
 
 interface RunMapProps {
   points: TrackPoint[];
   heading: number;
   distanceM: number;
+  /** Latest GPS reading, shown even before it is accurate enough to count. */
+  currentFix?: { lat: number; lng: number; accuracy: number } | null;
   followUser?: boolean;
   showDistanceOverlay?: boolean;
 }
@@ -110,11 +114,16 @@ const RunMap: React.FC<RunMapProps> = ({
   points,
   heading,
   distanceM,
+  currentFix = null,
   followUser = true,
   showDistanceOverlay = true,
 }) => {
-  const routeCoords: [number, number][] = points.map((p) => [p.lat, p.lng]);
-  const last = points[points.length - 1];
+  const routeSegments: [number, number][][] = splitSegments(points)
+    .filter((seg) => seg.length >= 2)
+    .map((seg) => seg.map((p) => [p.lat, p.lng] as [number, number]));
+  const lastPoint = points[points.length - 1];
+  // Before the first accurate point, fall back to the rough GPS reading.
+  const last = lastPoint ?? currentFix;
   const center: [number, number] = last ? [last.lat, last.lng] : DEFAULT_MAP_CENTER;
 
   const markers = useMemo(
@@ -134,19 +143,24 @@ const RunMap: React.FC<RunMapProps> = ({
         zoomControl={false}
       >
         <MapInvalidateSize />
-        <TileLayer
-          attribution="&copy; OpenStreetMap"
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        <BaseMapLayer />
 
-        {routeCoords.length >= 2 && (
+        {!lastPoint && currentFix && (
+          <Circle
+            center={[currentFix.lat, currentFix.lng]}
+            radius={currentFix.accuracy}
+            pathOptions={{ color: '#556B2F', weight: 1, fillOpacity: 0.12 }}
+          />
+        )}
+
+        {routeSegments.length > 0 && (
           <>
             <Polyline
-              positions={routeCoords}
+              positions={routeSegments}
               pathOptions={{ color: '#3d5c2e', weight: 8, opacity: 0.25 }}
             />
             <Polyline
-              positions={routeCoords}
+              positions={routeSegments}
               pathOptions={{ color: '#556B2F', weight: 5, opacity: 0.9 }}
             />
           </>

@@ -149,6 +149,7 @@ const RunSession = ({
             points={tracker.points}
             heading={tracker.heading}
             distanceM={tracker.distanceM}
+            currentFix={tracker.currentFix}
             followUser={tracker.status === 'running'}
             showDistanceOverlay={!finished}
           />
@@ -156,7 +157,7 @@ const RunSession = ({
 
         {/* Direction compass overlay */}
         {!finished && tracker.points.length > 0 && (
-          <div className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-2xl p-3 shadow-lg text-center min-w-[72px]">
+          <div className="absolute top-4 right-4 z-[1000] bg-white/95 backdrop-blur rounded-2xl p-3 shadow-lg text-center min-w-[72px]">
             <Compass
               size={28}
               className="mx-auto text-primary transition-transform duration-300"
@@ -169,7 +170,7 @@ const RunSession = ({
 
         {/* Progress to 2.4km */}
         {!finished && (
-          <div className="absolute top-4 left-4 right-24 bg-white/95 backdrop-blur rounded-2xl px-4 py-2 shadow-lg">
+          <div className="absolute top-4 left-4 right-24 z-[1000] bg-white/95 backdrop-blur rounded-2xl px-4 py-2 shadow-lg">
             <div className="flex justify-between text-[10px] font-bold text-text-secondary mb-1">
               <span>{SSB_RUN_TARGET_KM}km target</span>
               <span>{Math.round(tracker.progressPct)}%</span>
@@ -180,6 +181,15 @@ const RunSession = ({
                 style={{ width: `${tracker.progressPct}%` }}
               />
             </div>
+          </div>
+        )}
+
+        {/* GPS signal: distance only counts once a reading is accurate enough */}
+        {tracker.waitingForGps && !tracker.error && (
+          <div className="absolute top-20 left-4 right-4 z-[1000] rounded-xl bg-navy-900/90 px-4 py-2 text-center text-xs font-medium text-white shadow-lg">
+            {tracker.currentFix
+              ? `Weak GPS signal (±${Math.round(tracker.currentFix.accuracy)} m). Distance starts once it is within ${tracker.maxAccuracyM} m: go outdoors or use your phone.`
+              : 'Waiting for GPS… allow location access and stay outdoors.'}
           </div>
         )}
       </div>

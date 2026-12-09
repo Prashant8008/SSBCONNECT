@@ -6,6 +6,22 @@ export interface LatLng {
 export interface TrackPoint extends LatLng {
   timestamp: number;
   accuracy?: number;
+  /** First point after a pause: no distance is counted from the point before it. */
+  segmentStart?: boolean;
+}
+
+function startsSegment(p: LatLng): boolean {
+  return (p as TrackPoint).segmentStart === true;
+}
+
+/** Split a route into the parts actually run (a pause starts a new part). */
+export function splitSegments<T extends LatLng>(points: T[]): T[][] {
+  const segments: T[][] = [];
+  for (const p of points) {
+    if (segments.length === 0 || startsSegment(p)) segments.push([p]);
+    else segments[segments.length - 1].push(p);
+  }
+  return segments;
 }
 
 const EARTH_RADIUS_M = 6371000;
@@ -27,6 +43,7 @@ export function haversine(a: LatLng, b: LatLng): number {
 export function routeDistance(points: LatLng[]): number {
   let total = 0;
   for (let i = 1; i < points.length; i++) {
+    if (startsSegment(points[i])) continue;
     total += haversine(points[i - 1], points[i]);
   }
   return total;
@@ -97,6 +114,7 @@ export function pointAtDistance(points: LatLng[], targetM: number): LatLng | nul
 
   let accumulated = 0;
   for (let i = 1; i < points.length; i++) {
+    if (startsSegment(points[i])) continue;
     const segLen = haversine(points[i - 1], points[i]);
     if (accumulated + segLen >= targetM) {
       const ratio = (targetM - accumulated) / segLen;
